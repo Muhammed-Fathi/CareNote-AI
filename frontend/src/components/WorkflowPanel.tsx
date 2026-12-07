@@ -1024,7 +1024,9 @@ export function WorkflowPanel({
               key={st.number}
               className={`workflow-step workflow-step--${st.state}`}
             >
-              <span className="workflow-step__num">{st.number}</span>
+              <span className="workflow-step__num">
+                {st.state === 'completed' ? '✓' : st.number}
+              </span>
               <div className="workflow-step__body">
                 <strong>{st.label}</strong>
                 <small>{st.detail}</small>
@@ -1290,17 +1292,23 @@ export function FollowUps({
     <>
       <div className="stats stats--compact">
         <div className="stat">
-          <small>OPEN FOLLOW-UP TASKS</small>
+          <div className="stat-top">
+            <small>OPEN FOLLOW-UP TASKS</small>
+          </div>
           <strong>{loading ? '…' : openTasksCount}</strong>
           <p>Actionable in-app tasks</p>
         </div>
         <div className="stat">
-          <small>COMPLETED TASKS</small>
+          <div className="stat-top">
+            <small>COMPLETED TASKS</small>
+          </div>
           <strong>{loading ? '…' : completedTasksCount}</strong>
           <p>Marked done in workspace</p>
         </div>
         <div className="stat">
-          <small>APPROVED SUMMARIES</small>
+          <div className="stat-top">
+            <small>APPROVED SUMMARIES</small>
+          </div>
           <strong>{loading ? '…' : summaries.length}</strong>
           <p>Clinician-approved follow-ups</p>
         </div>
