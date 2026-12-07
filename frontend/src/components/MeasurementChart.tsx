@@ -151,12 +151,12 @@ export function MeasurementChart({
     return latest ?? filteredAll[filteredAll.length - 1] ?? null;
   }, [activePointId, filteredAll, latest]);
 
-  // SVG coordinate geometry
-  const width = 720;
-  const height = 248;
-  const padLeft = 58;
-  const padRight = 28;
-  const padTop = 24;
+  // SVG coordinate geometry — wide 960px coordinate canvas so chart fills container edge-to-edge
+  const width = 960;
+  const height = 288;
+  const padLeft = 56;
+  const padRight = 36;
+  const padTop = 34;
   const padBottom = 42;
   const plotW = width - padLeft - padRight;
   const plotH = height - padTop - padBottom;
@@ -374,6 +374,13 @@ export function MeasurementChart({
               aria-label={`${measureLabel} longitudinal series (${unit})`}
               className="chart-svg"
             >
+              <defs>
+                <linearGradient id="chartTealArea" x1="0%" y1="0%" x2="0%" y2="100%">
+                  <stop offset="0%" stopColor="rgba(15, 118, 110, 0.24)" />
+                  <stop offset="100%" stopColor="rgba(15, 118, 110, 0.01)" />
+                </linearGradient>
+              </defs>
+
               {/* Horizontal grid lines and Y-axis ticks */}
               {yTicks.map((tick, idx) => (
                 <g key={idx}>
@@ -382,7 +389,7 @@ export function MeasurementChart({
                     y1={tick.y}
                     x2={width - padRight}
                     y2={tick.y}
-                    stroke="#E2E8F0"
+                    stroke={idx === yTicks.length - 1 ? '#CBD5E1' : '#E2E8F0'}
                     strokeDasharray={idx === yTicks.length - 1 ? undefined : '4 4'}
                     strokeWidth="1"
                   />
@@ -390,8 +397,8 @@ export function MeasurementChart({
                     x={padLeft - 10}
                     y={tick.y + 4}
                     textAnchor="end"
-                    fontSize="11"
-                    fill="#64748B"
+                    fontSize="11.5"
+                    fill="#475569"
                     fontWeight="600"
                   >
                     {tick.val}
@@ -399,23 +406,52 @@ export function MeasurementChart({
                 </g>
               ))}
 
+              {/* Subtle vertical guide hairlines for plotted dates */}
+              {primaryCoords.map(({ pt, x }) => (
+                <line
+                  key={`vg-${pt.id}`}
+                  x1={x}
+                  y1={padTop}
+                  x2={x}
+                  y2={padTop + plotH}
+                  stroke={inspectedPoint?.id === pt.id ? '#99F6E4' : '#F1F5F9'}
+                  strokeDasharray={inspectedPoint?.id === pt.id ? '3 3' : undefined}
+                  strokeWidth={inspectedPoint?.id === pt.id ? '1.5' : '1'}
+                />
+              ))}
+
               {/* Y-axis unit label */}
+              <rect
+                x={8}
+                y={padTop - 22}
+                width={42}
+                height={18}
+                rx={5}
+                fill="#F1F5F9"
+              />
               <text
-                x={14}
-                y={padTop - 8}
-                fontSize="10"
+                x={29}
+                y={padTop - 9}
+                textAnchor="middle"
+                fontSize="10.5"
                 fontWeight="700"
-                fill="#64748B"
+                fill="#475569"
               >
                 {unit}
               </text>
 
-              {/* Connecting lines (linear segments only — no artificial smoothing) */}
+              {/* Soft gradient area fill & connecting lines (linear segments only — no artificial smoothing) */}
+              {primaryCoords.length > 1 && (
+                <polygon
+                  fill="url(#chartTealArea)"
+                  points={`${primaryCoords[0]!.x.toFixed(1)},${(padTop + plotH).toFixed(1)} ${primaryPolyline} ${primaryCoords[primaryCoords.length - 1]!.x.toFixed(1)},${(padTop + plotH).toFixed(1)}`}
+                />
+              )}
               {primaryCoords.length > 1 && (
                 <polyline
                   fill="none"
-                  stroke="#2563EB"
-                  strokeWidth="2.5"
+                  stroke="#0F766E"
+                  strokeWidth="3"
                   strokeLinecap="round"
                   strokeLinejoin="round"
                   points={primaryPolyline}
@@ -424,9 +460,9 @@ export function MeasurementChart({
               {secondaryCoords.length > 1 && (
                 <polyline
                   fill="none"
-                  stroke="#0D9488"
-                  strokeWidth="2.25"
-                  strokeDasharray="5 3"
+                  stroke="#0369A1"
+                  strokeWidth="2.5"
+                  strokeDasharray="6 4"
                   strokeLinecap="round"
                   strokeLinejoin="round"
                   points={secondaryPolyline}
@@ -445,21 +481,23 @@ export function MeasurementChart({
                   <text
                     key={`x-${pt.id}`}
                     x={x}
-                    y={height - 12}
+                    y={height - 14}
                     textAnchor="middle"
-                    fontSize="11"
-                    fill="#64748B"
-                    fontWeight="500"
+                    fontSize="11.5"
+                    fill="#475569"
+                    fontWeight="600"
                   >
                     {formatShortDate(pt.measured_at)}
                   </text>
                 );
               })}
 
-              {/* Primary Series Data Points */}
+              {/* Primary Series Data Points with crisp floating value badges */}
               {primaryCoords.map(({ pt, x, y }) => {
                 const isVerified = pt.trust_level === 'doctor_verified';
                 const isSelected = inspectedPoint?.id === pt.id;
+                const valueText = String(pt.value);
+                const pillW = Math.max(36, valueText.length * 8 + 16);
                 return (
                   <g
                     key={pt.id}
@@ -481,25 +519,35 @@ export function MeasurementChart({
                       <circle
                         cx={x}
                         cy={y}
-                        r={10}
-                        fill={isVerified ? 'rgba(13, 148, 136, 0.16)' : 'rgba(37, 99, 235, 0.14)'}
+                        r={12}
+                        fill={isVerified ? 'rgba(15, 118, 110, 0.18)' : 'rgba(217, 119, 6, 0.18)'}
                       />
                     )}
                     <circle
                       cx={x}
                       cy={y}
-                      r={isVerified ? 5.5 : 5}
-                      fill={isVerified ? '#0D9488' : '#FFFFFF'}
-                      stroke={isVerified ? '#142B49' : '#D97706'}
-                      strokeWidth="2.2"
+                      r={isVerified ? 6.5 : 6}
+                      fill={isVerified ? '#0F766E' : '#FFFFFF'}
+                      stroke={isVerified ? '#0A222E' : '#D97706'}
+                      strokeWidth="2.5"
+                    />
+                    <rect
+                      x={x - pillW / 2}
+                      y={y - 31}
+                      width={pillW}
+                      height={20}
+                      rx={6}
+                      fill={isSelected ? '#0A222E' : '#FFFFFF'}
+                      stroke={isSelected ? '#0A222E' : '#CBD5E1'}
+                      strokeWidth="1"
                     />
                     <text
                       x={x}
-                      y={y - 11}
+                      y={y - 17}
                       textAnchor="middle"
-                      fontSize="11"
+                      fontSize="11.5"
                       fontWeight="700"
-                      fill="#172B4D"
+                      fill={isSelected ? '#FFFFFF' : '#0F172A'}
                     >
                       {pt.value}
                     </text>
