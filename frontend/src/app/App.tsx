@@ -1,78 +1,2087 @@
-import { useCallback, useEffect, useState, useRef, type FormEvent } from 'react';
-import { api, type Extraction, type Fact, type Observation, type Patient, type Session, type Timeline, type VerifyInput } from '../services/api';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import {
+  api,
+  type Extraction,
+  type Fact,
+  type FactVerificationEvidence,
+  type Observation,
+  type Patient,
+  type Session,
+  type Timeline,
+  type VerifyInput,
+} from '../services/api';
 import { workflow, type DocumentMeta } from '../services/workflow';
-import { WorkflowPanel, FollowUps } from '../components/WorkflowPanel';
+import { MeasurementChart } from '../components/MeasurementChart';
+import { FollowUps, WorkflowPanel } from '../components/WorkflowPanel';
+import {
+  formatDateTime,
+  formatDisplayName,
+  formatFactValueUnit,
+  formatFieldName,
+  formatMeasureName,
+  formatSourceName,
+  formatTrustLabel,
+} from '../utils/format';
 import '../styles.css';
 
-type Section = 'overview' | 'patients' | 'timeline' | 'documents' | 'checkin' | 'workflow' | 'tasks';
-const labels: Record<Section, string> = { overview: 'Overview', patients: 'Patients', timeline: 'Patient timeline', documents: 'Documents', checkin: 'Check-in', workflow: 'Agent workflow', tasks: 'Follow-up tasks' };
-const icons: Record<Section, string> = { overview: '◫', patients: '♙', timeline: '◷', documents: '▤', checkin: '⊕', workflow: '✧', tasks: '☑' };
-const field = (data: FormData, key: string) => { const value = data.get(key); return typeof value === 'string' ? value : ''; };
-const message = (e: unknown) => e instanceof Error ? e.message : 'Something went wrong.';
-function Status({ children }: { children: string }) { return <span className="status">{children === 'self_reported_validated' ? 'self-reported (data checked, not doctor-verified)' : children.replaceAll('_', ' ')}</span>; }
+type Section =
+  | 'overview'
+  | 'patients'
+  | 'timeline'
+  | 'documents'
+  | 'checkin'
+  | 'workflow'
+  | 'tasks';
+
+const labels: Record<Section, string> = {
+  overview: 'Overview',
+  patients: 'Patients',
+  timeline: 'Patient Timeline',
+  documents: 'Documents',
+  checkin: 'Check-ins',
+  workflow: 'AI Follow-up',
+  tasks: 'Follow-up Tasks',
+};
+
+function NavIcon({ name }: { name: Section | 'brand' | 'logout' | 'search' }) {
+  const common = {
+    width: 18,
+    height: 18,
+    viewBox: '0 0 24 24',
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: 2,
+    strokeLinecap: 'round' as const,
+    strokeLinejoin: 'round' as const,
+    'aria-hidden': true,
+  };
+  switch (name) {
+    case 'brand':
+      return (
+        <svg {...common} width={20} height={20}>
+          <path d="M12 3v18M3 12h18" />
+          <rect x="4" y="4" width="16" height="16" rx="4" strokeWidth="1.75" />
+        </svg>
+      );
+    case 'overview':
+      return (
+        <svg {...common}>
+          <rect x="3" y="3" width="7" height="7" rx="1.5" />
+          <rect x="14" y="3" width="7" height="7" rx="1.5" />
+          <rect x="3" y="14" width="7" height="7" rx="1.5" />
+          <rect x="14" y="14" width="7" height="7" rx="1.5" />
+        </svg>
+      );
+    case 'patients':
+      return (
+        <svg {...common}>
+          <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+          <circle cx="9" cy="7" r="4" />
+          <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+          <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+        </svg>
+      );
+    case 'timeline':
+      return (
+        <svg {...common}>
+          <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
+        </svg>
+      );
+    case 'documents':
+      return (
+        <svg {...common}>
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+          <polyline points="14 2 14 8 20 8" />
+          <line x1="8" y1="13" x2="16" y2="13" />
+          <line x1="8" y1="17" x2="13" y2="17" />
+        </svg>
+      );
+    case 'checkin':
+      return (
+        <svg {...common}>
+          <path d="M12 20h9" />
+          <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+        </svg>
+      );
+    case 'workflow':
+      return (
+        <svg {...common}>
+          <circle cx="6" cy="6" r="3" />
+          <circle cx="18" cy="6" r="3" />
+          <circle cx="12" cy="18" r="3" />
+          <path d="M8.7 7.5 10.8 15.2M15.3 7.5l-2.1 7.7M9 6h6" />
+        </svg>
+      );
+    case 'tasks':
+      return (
+        <svg {...common}>
+          <polyline points="9 11 12 14 22 4" />
+          <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+        </svg>
+      );
+    case 'logout':
+      return (
+        <svg {...common}>
+          <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+          <polyline points="16 17 21 12 16 7" />
+          <line x1="21" y1="12" x2="9" y2="12" />
+        </svg>
+      );
+    case 'search':
+      return (
+        <svg {...common} width={15} height={15}>
+          <circle cx="11" cy="11" r="8" />
+          <line x1="21" y1="21" x2="16.65" y2="16.65" />
+        </svg>
+      );
+  }
+}
+
+const message = (e: unknown) => (e instanceof Error ? e.message : 'Request failed.');
+
+const field = (form: FormData, name: string) => {
+  const value = form.get(name);
+  return typeof value === 'string' ? value : '';
+};
+
+function Status({ children }: { children: string }) {
+  const normalized = children.toLowerCase();
+  const tone =
+    normalized.includes('verified') && !normalized.includes('not doctor-verified')
+      ? 'ok'
+      : normalized.includes('completed') || normalized.includes('assigned')
+        ? 'ok'
+        : normalized.includes('failed') || normalized.includes('rejected')
+          ? 'danger'
+          : normalized.includes('pending') ||
+              normalized.includes('self-reported') ||
+              normalized.includes('self_reported')
+            ? 'warn'
+            : 'neutral';
+  return (
+    <span className={`status status--${tone}`}>{children.replaceAll('_', ' ')}</span>
+  );
+}
+
+function Brand() {
+  return (
+    <div className="brand">
+      <span className="brand-icon">
+        <NavIcon name="brand" />
+      </span>
+      <span className="brand-text">
+        <span className="brand-title">
+          Care<span className="brand-accent">Note</span> AI
+        </span>
+        <small>Care Coordination &amp; Follow-Up Workspace</small>
+      </span>
+    </div>
+  );
+}
+
+function Login({
+  onLogin,
+  expired,
+}: {
+  onLogin: (s: Session) => void;
+  expired: boolean;
+}) {
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const lock = useRef(false);
+
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (lock.current) return;
+    const d = new FormData(e.currentTarget);
+    lock.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      onLogin(await api.login(field(d, 'username').trim(), field(d, 'password')));
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="login-layout">
+      <aside className="login-story">
+        <Brand />
+        <div className="login-story__body">
+          <div className="eyebrow light">ENTERPRISE CLINICAL FOLLOW-UP PLATFORM</div>
+          <h1>Evidence-grounded care coordination.</h1>
+          <p>
+            Review longitudinal patient measurements, verify laboratory documents against
+            original source files, and finalize clinician-approved follow-up summaries.
+          </p>
+
+          <div className="login-artwork" aria-hidden="true">
+            <svg viewBox="0 0 420 150" className="login-artwork__svg">
+              <defs>
+                <linearGradient id="cnLineGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                  <stop offset="0%" stopColor="#60A5FA" />
+                  <stop offset="100%" stopColor="#2DD4BF" />
+                </linearGradient>
+              </defs>
+              <rect
+                x="1"
+                y="1"
+                width="418"
+                height="148"
+                rx="12"
+                fill="rgba(255,255,255,0.04)"
+                stroke="rgba(255,255,255,0.12)"
+              />
+              <line x1="28" y1="38" x2="392" y2="38" stroke="rgba(255,255,255,0.08)" strokeDasharray="4 4" />
+              <line x1="28" y1="76" x2="392" y2="76" stroke="rgba(255,255,255,0.08)" strokeDasharray="4 4" />
+              <line x1="28" y1="114" x2="392" y2="114" stroke="rgba(255,255,255,0.08)" strokeDasharray="4 4" />
+              <polyline
+                fill="none"
+                stroke="url(#cnLineGrad)"
+                strokeWidth="3"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                points="42,102 128,84 214,62 300,68 378,44"
+              />
+              <circle cx="42" cy="102" r="5" fill="#142B49" stroke="#60A5FA" strokeWidth="2.5" />
+              <circle cx="128" cy="84" r="5" fill="#142B49" stroke="#60A5FA" strokeWidth="2.5" />
+              <circle cx="214" cy="62" r="5.5" fill="#0D9488" stroke="#FFFFFF" strokeWidth="2" />
+              <circle cx="300" cy="68" r="5" fill="#142B49" stroke="#60A5FA" strokeWidth="2.5" />
+              <circle cx="378" cy="44" r="6" fill="#0D9488" stroke="#FFFFFF" strokeWidth="2" />
+            </svg>
+            <div className="login-pillars">
+              <div className="login-pillar">
+                <strong>Source-Verified Documents</strong>
+                <span>PDF &amp; OCR facts linked to page and span provenance</span>
+              </div>
+              <div className="login-pillar">
+                <strong>Clinician Approval Boundary</strong>
+                <span>Mandatory human review before patient-visible output</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div className="story-bottom">
+          Academic prototype • Synthetic data • Not for clinical use
+        </div>
+      </aside>
+
+      <main className="login-main">
+        <div className="login-card">
+          <div className="eyebrow">AUTHENTICATED WORKSPACE</div>
+          <h2>Sign in to CareNote AI</h2>
+          <p>Enter your clinician or patient credentials to access your assigned workspace.</p>
+          {expired && (
+            <div className="error" role="alert">
+              Your session expired or is no longer valid. Please sign in again.
+            </div>
+          )}
+          <form
+            onSubmit={(e) => {
+              void submit(e);
+            }}
+          >
+            <label>
+              Username
+              <input
+                name="username"
+                autoComplete="username"
+                placeholder="Enter username"
+                required
+              />
+            </label>
+            <div className="password-field-group">
+              <label>
+                Password
+                <input
+                  name="password"
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete="current-password"
+                  placeholder="••••••••••••"
+                  required
+                />
+              </label>
+              <button
+                type="button"
+                className="password-toggle"
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                onClick={() => setShowPassword((v) => !v)}
+              >
+                {showPassword ? 'Hide' : 'Show'}
+              </button>
+            </div>
+            <button type="submit" disabled={busy}>
+              {busy ? 'Signing in…' : 'Sign in'} <span aria-hidden="true">→</span>
+            </button>
+          </form>
+          {error && (
+            <div className="error" role="alert">
+              {error}
+            </div>
+          )}
+          <div className="login-notice" role="note">
+            <strong>Academic prototype • Synthetic data • Not for clinical use.</strong>{' '}
+            <span>EDUCATIONAL / SYNTHETIC DATA / NOT FOR CLINICAL USE</span>
+          </div>
+        </div>
+      </main>
+    </div>
+  );
+}
+
 function Observations({ rows }: { rows: Observation[] }) {
-  if (!rows.length) return <div className="empty">No observations available yet.</div>;
-  return <div className="table-wrap"><table><thead><tr><th>MEASUREMENT</th><th>VALUE</th><th>RECORDED</th><th>PROVENANCE</th><th>DATA CHECK</th></tr></thead><tbody>{rows.map(o => <tr key={o.id}><td>{o.measure_type.replaceAll('_', ' ')}</td><td><strong>{o.value}</strong> {o.unit}</td><td>{new Date(o.measured_at).toLocaleString()}</td><td><Status>{o.trust_level}</Status></td><td>{o.validation.replaceAll('_', ' ')}</td></tr>)}</tbody></table></div>;
+  if (!rows.length) return <div className="empty">No observations recorded.</div>;
+  return (
+    <div className="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>MEASUREMENT</th>
+            <th>VALUE</th>
+            <th>RECORDED</th>
+            <th>SOURCE</th>
+            <th>PROVENANCE</th>
+            <th>DATA CHECK</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((o) => (
+            <tr id={`observation-${o.id}`} key={o.id}>
+              <td>
+                <strong>{formatMeasureName(o.measure_type)}</strong>
+                <small className="cell-sub">{o.measure_type}</small>
+              </td>
+              <td>
+                <strong className="metric-value">{o.value}</strong>{' '}
+                <span className="metric-unit">{o.unit}</span>
+              </td>
+              <td>{formatDateTime(o.measured_at)}</td>
+              <td>{formatSourceName(o.source)}</td>
+              <td>
+                <Status>{formatTrustLabel(o.trust_level)}</Status>
+              </td>
+              <td>
+                <span className="validation-tag">{o.validation}</span>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
 }
-function MeasurementChart({ rows }: { rows: Observation[] }) {
- const [kind, setKind] = useState('');
- const kinds = [...new Set(rows.map(o => o.measure_type))];
- const selected = kinds.includes(kind) ? kind : kinds[0];
- const points = rows.filter(o => o.measure_type === selected).slice().sort((a,b) => Date.parse(a.measured_at)-Date.parse(b.measured_at));
- if (!points.length) return null;
- const min = Math.min(...points.map(p => p.value)); const max = Math.max(...points.map(p => p.value));
- const coords = points.map((p,i) => `${points.length === 1 ? 50 : 5 + i * 90 / (points.length - 1)},${45 - (p.value - min) / (max - min || 1) * 35}`).join(' ');
- return <div className="chart"><label>Measurement series<select value={selected} onChange={e => setKind(e.target.value)}>{kinds.map(k => <option key={k} value={k}>{k.replaceAll('_',' ')}</option>)}</select></label><svg viewBox="0 0 100 50" preserveAspectRatio="none" role="img" aria-label={`Recorded ${selected?.replaceAll('_',' ')} values over time, ${min} to ${max} ${points[0]?.unit}`}><polyline points={coords} fill="none" stroke="#348e71" strokeWidth="0.8" vectorEffect="non-scaling-stroke"/>{coords.split(' ').map((point,i) => { const [x,y] = point.split(','); return <circle key={points[i]?.id} cx={x} cy={y} r="1" fill="#348e71"/>; })}</svg><p>Recorded range: {min}–{max} {points[0]?.unit} · chronological order · no clinical interpretation</p></div>;
+
+function Upload({
+  token,
+  onSaved,
+}: {
+  token: string;
+  onSaved: () => void;
+}) {
+  const [result, setResult] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const lock = useRef(false);
+
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (lock.current) return;
+    const form = e.currentTarget;
+    const file = new FormData(form).get('file');
+    if (!(file instanceof File) || !file.size) return;
+    lock.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      const r = await api.upload(token, file);
+      setResult(`Uploaded document (${r.status.replaceAll('_', ' ')})`);
+      form.reset();
+      onSaved();
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="card">
+      <div className="card-title">
+        <div>
+          <div className="eyebrow">DOCUMENT INGESTION</div>
+          <h3>Upload lab document</h3>
+          <p>Accepted formats: PDF, PNG, or JPEG (maximum 10 MB).</p>
+        </div>
+      </div>
+      <form
+        onSubmit={(e) => {
+          void submit(e);
+        }}
+        className="actions"
+      >
+        <label style={{ flex: 1, marginBottom: 0 }}>
+          Document file
+          <input
+            type="file"
+            name="file"
+            accept=".pdf,image/png,image/jpeg"
+            required
+          />
+        </label>
+        <button disabled={busy}>{busy ? 'Uploading…' : 'Upload document'}</button>
+      </form>
+      {error && (
+        <div className="error" role="alert">
+          {error}
+        </div>
+      )}
+      {result && (
+        <p role="status" className="feedback">
+          {result}
+        </p>
+      )}
+      <p className="subtle">
+        Uploaded documents remain unverified until your assigned doctor inspects the original file
+        and reviews extracted facts.
+      </p>
+    </div>
+  );
 }
-function Login({ onLogin, expired }: { onLogin: (s: Session) => void; expired: boolean }) {
-  const [error, setError] = useState(''); const [loading, setLoading] = useState(false);
-  async function submit(e: FormEvent<HTMLFormElement>) { e.preventDefault(); const data = new FormData(e.currentTarget); setLoading(true); setError(''); try { onLogin(await api.login(field(data, 'username'), field(data, 'password'))); } catch (err) { setError(message(err)); } finally { setLoading(false); } }
-  return <div className="login-layout"><div className="login-story"><Brand/><div><div className="eyebrow light">A MORE CONNECTED VIEW OF CARE</div><h1>Every detail has a story.</h1><p>A thoughtful space to explore synthetic patient information, review evidence, and keep a human in the loop.</p><div className="story-line"/><small>ACADEMIC DEMONSTRATION · 2026</small></div><div className="story-bottom">Built for learning, designed for clarity.</div></div><div className="login-main"><div className="login-card"><div className="eyebrow">WELCOME BACK</div><h2>Sign in to your workspace</h2><p>Use your local demonstration account to continue.</p>{expired && <div className="error" role="alert">Session expired or was revoked. Please sign in again.</div>}<form onSubmit={e => { void submit(e); }}><label>Username<input name="username" autoComplete="username" required /></label><label>Password<input name="password" type="password" autoComplete="current-password" required /></label>{error && <div className="error" role="alert">{error}</div>}<button disabled={loading}>{loading ? 'Signing in…' : 'Sign in'} <span>→</span></button></form><div className="login-notice">ⓘ &nbsp; Academic / synthetic data only<br/><strong>Not for clinical use.</strong></div></div></div></div>;
+
+export function FactReview({
+  fact,
+  token,
+  documentId,
+  refresh,
+  onVerified,
+  verificationEvidence,
+  onDecisionRecorded,
+}: {
+  fact: Fact;
+  token: string;
+  documentId: string;
+  refresh: () => Promise<void>;
+  onVerified?: () => void;
+  verificationEvidence?: FactVerificationEvidence | undefined;
+  onDecisionRecorded?: (
+    factId: string,
+    verification?: FactVerificationEvidence,
+  ) => void;
+}) {
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [recordedVerification, setRecordedVerification] = useState<
+    FactVerificationEvidence | undefined
+  >(undefined);
+  const lock = useRef(false);
+
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (lock.current) return;
+    const d = new FormData(e.currentTarget);
+    const decision = field(d, 'decision') as VerifyInput['decision'];
+    const optional = (key: string) => field(d, key).trim() || undefined;
+    const body: VerifyInput = {
+      fact_id: fact.fact_id,
+      decision,
+      source_image_compared: d.has('compared'),
+      corrected_value: optional('corrected_value'),
+      corrected_unit: optional('corrected_unit'),
+      confirmed_value: optional('confirmed_value'),
+      confirmed_unit: optional('confirmed_unit'),
+      reason: optional('reason'),
+    };
+    lock.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      const res = await api.verify(token, documentId, body);
+      const v =
+        res && typeof res === 'object' && 'verification' in res && res.verification
+          ? res.verification
+          : undefined;
+      if (v) {
+        setRecordedVerification(v);
+        onDecisionRecorded?.(fact.fact_id, v);
+      }
+      await refresh();
+      onVerified?.();
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+
+  const isPending = fact.verification_status === 'pending';
+  const explicitVerification =
+    fact.verification ?? verificationEvidence ?? recordedVerification;
+  const actualDecision = explicitVerification?.decision || fact.verification_status;
+  const sourceComparisonCompleted =
+    explicitVerification?.source_image_compared === true;
+  const displayValue = formatFactValueUnit(
+    fact.field_name,
+    fact.normalized_value ?? fact.raw_text,
+    fact.unit,
+  );
+
+  return (
+    <div className={`fact fact-review-card fact-review-card--${fact.verification_status}`}>
+      <div className="fact-head">
+        <div>
+          <span className="fact-field-label">{formatFieldName(fact.field_name)}</span>
+          <strong className="fact-primary-value">{displayValue}</strong>
+        </div>
+        <Status>{fact.verification_status}</Status>
+      </div>
+
+      <div className="evidence">
+        <div className="evidence-summary-row">
+          <span>
+            Extractor: <strong>{fact.evidence.extractor || 'unavailable'}</strong>
+          </span>
+          <span>
+            Page:{' '}
+            <strong>
+              {fact.evidence.page_index == null ? 'unavailable' : fact.evidence.page_index + 1}
+            </strong>
+          </span>
+          {fact.quality_flags && fact.quality_flags.length > 0 && (
+            <span>
+              Quality flags: <strong>{fact.quality_flags.join(', ')}</strong>
+            </span>
+          )}
+        </div>
+        <div className="evidence-excerpt">
+          {fact.evidence.raw_text || fact.raw_text || 'Evidence text unavailable.'}
+        </div>
+        <details className="tech-inline">
+          <summary>Technical details (span &amp; fact ID)</summary>
+          <span>
+            Fact ID: {fact.fact_id} · span {fact.evidence.char_start ?? '—'}–
+            {fact.evidence.char_end ?? '—'}
+          </span>
+        </details>
+      </div>
+
+      {/* P1-C: Only show action-required source confirmation warning while the fact is genuinely pending */}
+      {isPending && fact.requires_source_confirmation && (
+        <p className="warning">
+          Source confirmation required. Open and compare the original file before deciding.
+        </p>
+      )}
+
+      {!isPending && (
+        <p className="settled-decision-note">
+          Decision recorded: <strong>{actualDecision}</strong>
+          {sourceComparisonCompleted ? ' · source comparison completed' : ''}
+        </p>
+      )}
+
+      {isPending && (
+        <form
+          onSubmit={(e) => {
+            void submit(e);
+          }}
+          className="verify-form"
+        >
+          <label>
+            Decision
+            <select name="decision">
+              <option value="verified">Verify</option>
+              <option value="corrected">Correct</option>
+              <option value="rejected">Reject</option>
+            </select>
+          </label>
+          <label>
+            Reason
+            <input
+              name="reason"
+              maxLength={300}
+              placeholder="Required for corrections or OCR confusable digits"
+            />
+          </label>
+          <label>
+            Corrected value
+            <input name="corrected_value" placeholder="If correcting value" />
+          </label>
+          <label>
+            Corrected unit
+            <input name="corrected_unit" placeholder="If correcting unit (e.g., mg/dL)" />
+          </label>
+          <label>
+            Confirmed value
+            <input name="confirmed_value" placeholder="For OCR confirmation" />
+          </label>
+          <label>
+            Confirmed unit
+            <input name="confirmed_unit" placeholder="For OCR unit confirmation" />
+          </label>
+          <label className="check" style={{ gridColumn: '1 / -1', marginBottom: '12px' }}>
+            <input type="checkbox" name="compared" /> I compared the original source image
+          </label>
+          <div style={{ gridColumn: '1 / -1' }}>
+            <button disabled={busy}>
+              {busy ? 'Recording…' : 'Record decision'}
+            </button>
+          </div>
+          {error && (
+            <div className="error" role="alert" style={{ gridColumn: '1 / -1' }}>
+              {error}
+            </div>
+          )}
+        </form>
+      )}
+    </div>
+  );
 }
-function Brand() { return <div className="brand"><span className="brand-icon">✳</span><span>Care<span className="brand-accent">Note</span><small>FOLLOW-UP WORKSPACE</small></span></div>; }
-function Upload({ token, onSaved }: { token: string; onSaved: () => void }) { const [result,setResult] = useState(''); const [busy,setBusy] = useState(false); const lock = useRef(false); async function submit(e: FormEvent<HTMLFormElement>) { e.preventDefault(); if (lock.current) return; const form = e.currentTarget; const file = new FormData(form).get('file'); if (!(file instanceof File) || !file.size) return; lock.current = true; setBusy(true); setResult(''); try { const r = await api.upload(token,file); setResult(`Accepted: ${r.document_id} · ${r.status}${r.duplicate_ignored ? ' · duplicate ignored' : ''}. The document is available for your doctor to review.`); form.reset(); onSaved(); } catch(e) { setResult(message(e)); } finally { lock.current = false; setBusy(false); } } return <div className="card"><div className="card-title"><div><h3>Upload a document</h3><p>PDF, PNG or JPEG · up to 10 MiB · synthetic documents only</p></div><span className="icon-box">↑</span></div><form onSubmit={e => { void submit(e); }}><label>Choose a synthetic report<input type="file" name="file" accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" required /></label><button disabled={busy}>{busy ? 'Uploading…' : 'Upload document'} →</button></form>{result && <p className="feedback" role="status">{result}</p>}<p className="subtle">Uploads are unverified. A doctor must review extracted facts against the source.</p></div>; }
-function FactReview({ fact, token, documentId, refresh }: { fact: Fact; token: string; documentId: string; refresh: () => Promise<void> }) { const [error,setError] = useState(''); const [busy,setBusy] = useState(false); const lock = useRef(false); async function submit(e: FormEvent<HTMLFormElement>) { e.preventDefault(); if (lock.current) return; const d = new FormData(e.currentTarget); const decision = field(d, 'decision') as VerifyInput['decision']; const optional = (key: string) => field(d, key).trim() || undefined; const body: VerifyInput = { fact_id: fact.fact_id, decision, source_image_compared: d.has('compared'), corrected_value: optional('corrected_value'), corrected_unit: optional('corrected_unit'), confirmed_value: optional('confirmed_value'), confirmed_unit: optional('confirmed_unit'), reason: optional('reason') }; lock.current = true; setBusy(true); setError(''); try { await api.verify(token,documentId,body); await refresh(); } catch(e) { setError(message(e)); } finally { lock.current = false; setBusy(false); } }
- return <div className="fact"><div className="fact-head"><div><strong>{fact.field_name.replaceAll('_',' ')}</strong><p>{fact.raw_text || 'No extracted text'} {fact.unit && `· ${fact.unit}`}</p></div><Status>{fact.verification_status}</Status></div><div className="evidence">Source: {fact.evidence.extractor || 'unavailable'} · page {fact.evidence.page_index == null ? 'unavailable' : fact.evidence.page_index + 1} · span {fact.evidence.char_start ?? '—'}–{fact.evidence.char_end ?? '—'}<br/>{fact.evidence.raw_text || 'Evidence text unavailable.'}</div>{fact.requires_source_confirmation && <p className="warning">Source confirmation required. Open and compare the original file before deciding.</p>}{fact.verification_status === 'pending' && <form onSubmit={e => { void submit(e); }} className="verify-form"><label>Decision<select name="decision"><option value="verified">Verify</option><option value="corrected">Correct</option><option value="rejected">Reject</option></select></label><label>Corrected value<input name="corrected_value" /></label><label>Corrected unit<input name="corrected_unit" /></label><label>Confirmed value<input name="confirmed_value" /></label><label>Confirmed unit<input name="confirmed_unit" /></label><label>Reason<input name="reason" maxLength={300} /></label><label className="check"><input type="checkbox" name="compared"/> I compared the original source image</label><button disabled={busy}>Record decision</button>{error && <div className="error" role="alert">{error}</div>}</form>}</div>;
+
+function DocumentList({
+  token,
+  patientId,
+  onOpen,
+  selectedDocId,
+  revision = 0,
+}: {
+  token: string;
+  patientId?: string;
+  onOpen?: (id: string, filename?: string) => void;
+  selectedDocId?: string;
+  revision?: number;
+}) {
+  const [items, setItems] = useState<DocumentMeta[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      setItems((await workflow.documents(token, patientId)).items);
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setLoading(false);
+    }
+  }, [token, patientId]);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void load();
+  }, [load, revision]);
+
+  return (
+    <div className="card">
+      <div className="card-title">
+        <div>
+          <div className="eyebrow">LABORATORY REPORTS</div>
+          <h3>Patient documents</h3>
+          <p>Documents are scoped by the server. Extracted facts require clinician review.</p>
+        </div>
+        <button
+          type="button"
+          className="secondary"
+          onClick={() => void load()}
+          disabled={loading}
+        >
+          Refresh
+        </button>
+      </div>
+      {error && (
+        <div className="error" role="alert">
+          <span>{error}</span>
+          <button type="button" className="secondary" onClick={() => void load()}>
+            Retry
+          </button>
+        </div>
+      )}
+      {loading ? (
+        <p>Loading documents…</p>
+      ) : (
+        !error &&
+        (items.length ? (
+          <div className="document-rows">
+            {items.map((d) => (
+              <div
+                className={`patient-row ${selectedDocId === d.id ? 'patient-row--active' : ''}`}
+                key={d.id}
+              >
+                <span className="patient-name">
+                  <strong>{d.filename}</strong>
+                  <small>
+                    Uploaded {formatDateTime(d.uploaded_at)}
+                    {d.page_count != null ? ` · ${d.page_count} page(s)` : ''}
+                    {d.failure_code ? ` · failure: ${d.failure_code}` : ''}
+                  </small>
+                </span>
+                <Status>{d.extraction_status}</Status>
+                {onOpen && (
+                  <button
+                    type="button"
+                    onClick={() => onOpen(d.id, d.filename)}
+                  >
+                    Review extraction →
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="empty">No documents available.</div>
+        ))
+      )}
+    </div>
+  );
 }
-function DocumentReview({ token, patient }: { token: string; patient: Patient }) { const [doc,setDoc] = useState(''); const [data,setData] = useState<Extraction | null>(null); const [text,setText] = useState<{ source_truth_notice: string; pages: { page_index: number; text: string; extractor: string }[] } | null>(null); const [error,setError] = useState(''); const [loading,setLoading] = useState(false);
- const load = useCallback(async (value: string) => { setLoading(true); setError(''); setData(null); setText(null); try { setDoc(value); setData(await api.extraction(token,value)); } catch(e) { setError(message(e)); } finally { setLoading(false); } },[token]);
- async function source() { try { const blob = await api.file(token,doc); const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.target = '_blank'; a.rel = 'noopener'; a.click(); setTimeout(() => URL.revokeObjectURL(url), 60000); } catch(e) { setError(message(e)); } }
- async function readText() { try { setText(await api.text(token,doc)); } catch(e) { setError(message(e)); } }
- return <><DocumentList token={token} patientId={patient.id} onOpen={id => void load(id)}/>{loading && <div className="card empty">Loading extraction…</div>}{error && <div className="error" role="alert">{error} <button className="secondary" onClick={() => void load(doc)}>Retry</button></div>}{data && <div className="card"><div className="card-title"><div><div className="eyebrow">DOCUMENT REVIEW</div><h3>Extracted facts</h3><p>{data.document_id}</p></div><Status>{data.document_status}</Status></div><div className="actions"><button className="secondary" onClick={() => void source()}>Open original source ↗</button><button className="secondary" onClick={() => void readText()}>View extracted text</button></div><p className="subtle">Extracted text is not source truth. Compare against the original document before verification.</p>{data.failure_code && <div className="warning">Extraction failure: {data.failure_code}</div>}{data.verification_issues.map(i => <div className="warning" key={i.issue_id}>{i.issue_type} · {i.message}</div>)}{!data.facts.length && <div className="empty">No extracted facts available.</div>}{data.facts.map(f => <FactReview key={f.fact_id} fact={f} token={token} documentId={doc} refresh={() => load(doc)} />)}{text && <div className="evidence"><strong>{text.source_truth_notice}</strong>{text.pages.length ? text.pages.map(p => <div key={p.page_index}><h4>Page {p.page_index + 1} · {p.extractor}</h4><pre>{p.text}</pre></div>) : <p>Extracted text unavailable.</p>}</div>}</div>}</>;
+
+function DocumentReview({
+  token,
+  patient,
+  revision,
+  onVerified,
+}: {
+  token: string;
+  patient: Patient;
+  revision: number;
+  onVerified: () => void;
+}) {
+  const [doc, setDoc] = useState('');
+  const [docFilename, setDocFilename] = useState('');
+  const [data, setData] = useState<Extraction | null>(null);
+  const [text, setText] = useState<{
+    source_truth_notice: string;
+    pages: { page_index: number; text: string; extractor: string }[];
+  } | null>(null);
+  const [sourceOpened, setSourceOpened] = useState(false);
+  const [verificationsByFactId, setVerificationsByFactId] = useState<
+    Record<string, FactVerificationEvidence>
+  >({});
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  const load = useCallback(
+    async (value: string, filename?: string) => {
+      setLoading(true);
+      setError('');
+      try {
+        setDoc(value);
+        if (filename) setDocFilename(filename);
+        setData(await api.extraction(token, value));
+      } catch (e) {
+        setError(message(e));
+      } finally {
+        setLoading(false);
+      }
+    },
+    [token],
+  );
+
+  async function source() {
+    try {
+      const blob = await api.file(token, doc);
+      setSourceOpened(true);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.target = '_blank';
+      a.rel = 'noopener';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (e) {
+      setError(message(e));
+    }
+  }
+
+  async function readText() {
+    try {
+      setText(await api.text(token, doc));
+    } catch (e) {
+      setError(message(e));
+    }
+  }
+
+  const pendingCount = data?.facts.filter((f) => f.verification_status === 'pending').length ?? 0;
+  const verifiedCount =
+    data?.facts.filter((f) => f.verification_status === 'verified').length ?? 0;
+
+  return (
+    <>
+      <DocumentList
+        token={token}
+        patientId={patient.id}
+        selectedDocId={doc}
+        revision={revision}
+        onOpen={(id, fname) => {
+          setText(null);
+          setSourceOpened(false);
+          setVerificationsByFactId({});
+          void load(id, fname);
+        }}
+      />
+      {loading && <div className="card empty">Loading extraction…</div>}
+      {error && (
+        <div className="error" role="alert">
+          <span>{error}</span>
+          {doc && (
+            <button type="button" className="secondary" onClick={() => void load(doc)}>
+              Retry
+            </button>
+          )}
+        </div>
+      )}
+      {data && (
+        <div className="card">
+          <div className="card-title">
+            <div>
+              <div className="eyebrow">DOCUMENT REVIEW</div>
+              <h3>Extracted facts {docFilename ? `· ${docFilename}` : ''}</h3>
+              <p>
+                {verifiedCount} verified · {pendingCount} pending review · Document status:{' '}
+                <strong>{data.document_status.replaceAll('_', ' ')}</strong>
+              </p>
+            </div>
+            <Status>{data.document_status}</Status>
+          </div>
+
+          <div className="actions">
+            <button type="button" className="secondary" onClick={() => void source()}>
+              Open original source ↗
+            </button>
+            <button type="button" className="secondary" onClick={() => void readText()}>
+              View extracted text
+            </button>
+            {sourceOpened && (
+              <span className="status status--ok">Original source opened in session</span>
+            )}
+          </div>
+
+          <p className="subtle">
+            Extracted text is engine output, not source truth. Compare against the original
+            document before verifying measurements.
+          </p>
+
+          <details className="tech-details">
+            <summary>Technical details (document identifier &amp; extraction metadata)</summary>
+            <p>
+              Document ID: <code>{data.document_id}</code>
+            </p>
+          </details>
+
+          {data.failure_code && (
+            <div className="warning">Extraction failure: {data.failure_code}</div>
+          )}
+          {data.verification_issues.map((i) => (
+            <div className="warning" key={i.issue_id}>
+              <strong>{i.issue_type}</strong> · {i.message}
+            </div>
+          ))}
+          {!data.facts.length && <div className="empty">No extracted facts available.</div>}
+          {data.facts.map((f) => (
+            <FactReview
+              key={f.fact_id}
+              fact={f}
+              token={token}
+              documentId={doc}
+              refresh={() => load(doc)}
+              onVerified={onVerified}
+              verificationEvidence={verificationsByFactId[f.fact_id]}
+              onDecisionRecorded={(factId, v) => {
+                if (v) {
+                  setVerificationsByFactId((prev) => ({ ...prev, [factId]: v }));
+                }
+              }}
+            />
+          ))}
+          {text && (
+            <div className="evidence">
+              <strong>{text.source_truth_notice}</strong>
+              {text.pages.length ? (
+                text.pages.map((p) => (
+                  <div key={p.page_index}>
+                    <h4>
+                      Page {p.page_index + 1} · {p.extractor}
+                    </h4>
+                    <pre>{p.text}</pre>
+                  </div>
+                ))
+              ) : (
+                <p>Extracted text unavailable.</p>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </>
+  );
 }
-function CheckIn({ token, onSaved }: { token: string; onSaved: () => void }) { const [kind,setKind] = useState('systolic_bp'); const [result,setResult] = useState(''); const [busy,setBusy] = useState(false); const lock = useRef(false); const unit = kind === 'glucose' ? 'mg/dL' : kind === 'heart_rate' ? 'bpm' : 'mmHg'; async function submit(e: FormEvent<HTMLFormElement>) { e.preventDefault(); if (lock.current) return; lock.current = true; const form = e.currentTarget; const d = new FormData(form); setBusy(true); setResult(''); try { await api.checkin(token,{ measure_type: kind, value: Number(d.get('value')), unit, measured_at: new Date(field(d, 'measured_at')).toISOString(), note: field(d, 'note').trim() || null }); setResult('Check-in saved as self-reported.'); form.reset(); onSaved(); } catch(e) { setResult(message(e)); } finally { lock.current = false; setBusy(false); } }
- return <div className="card"><div className="card-title"><div><h3>New check-in</h3><p>Record a synthetic measurement. This is not medical advice.</p></div><span className="icon-box">⊕</span></div><form onSubmit={e => { void submit(e); }}><div className="form-grid"><label>Measurement<select value={kind} onChange={e => setKind(e.target.value)}><option value="systolic_bp">Systolic blood pressure</option><option value="diastolic_bp">Diastolic blood pressure</option><option value="heart_rate">Heart rate</option><option value="glucose">Glucose</option></select></label><label>Value ({unit})<input name="value" type="number" step="any" min="0.000001" required /></label><label>Measured at (local time)<input name="measured_at" type="datetime-local" required /></label><label>Note (optional)<input name="note" maxLength={500} /></label></div><button disabled={busy}>{busy ? 'Saving…' : 'Submit check-in'} →</button></form>{result && <p role="status" className="feedback">{result}</p>}</div>;
+
+function CheckIn({
+  token,
+  onSaved,
+}: {
+  token: string;
+  onSaved: () => void;
+}) {
+  const [kind, setKind] = useState('systolic_bp');
+  const [result, setResult] = useState('');
+  const [busy, setBusy] = useState(false);
+  const lock = useRef(false);
+  const unit = kind === 'glucose' ? 'mg/dL' : kind === 'heart_rate' ? 'bpm' : 'mmHg';
+
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (lock.current) return;
+    const form = e.currentTarget;
+    const d = new FormData(form);
+    const when = new Date(field(d, 'measured_at'));
+    if (Number.isNaN(when.getTime())) {
+      setResult('Provide a valid measurement date and time.');
+      return;
+    }
+    lock.current = true;
+    setBusy(true);
+    try {
+      const saved = await api.checkin(token, {
+        measured_at: when.toISOString(),
+        measure_type: kind,
+        value: Number(field(d, 'value')),
+        unit,
+        note: field(d, 'note').trim() || null,
+      });
+      setResult(
+        `Saved ${formatMeasureName(saved.measure_type)} (${saved.value} ${saved.unit}) · ${formatTrustLabel(saved.trust_level)}`,
+      );
+      form.reset();
+      onSaved();
+    } catch (e) {
+      setResult(message(e));
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="card">
+      <div className="card-title">
+        <div>
+          <div className="eyebrow">SELF-REPORTED MEASUREMENT</div>
+          <h3>Submit a check-in</h3>
+          <p>
+            Entries are saved as self-reported measurements (format-checked, not doctor-verified).
+          </p>
+        </div>
+      </div>
+      <form
+        onSubmit={(e) => {
+          void submit(e);
+        }}
+      >
+        <div className="form-grid">
+          <label>
+            Measurement type
+            <select value={kind} onChange={(e) => setKind(e.target.value)}>
+              <option value="systolic_bp">Systolic blood pressure (mmHg)</option>
+              <option value="diastolic_bp">Diastolic blood pressure (mmHg)</option>
+              <option value="heart_rate">Heart rate (bpm)</option>
+              <option value="glucose">Blood glucose (mg/dL)</option>
+            </select>
+          </label>
+          <label>
+            Value ({unit})
+            <input name="value" type="number" step="0.01" required />
+          </label>
+          <label>
+            Measured at
+            <input name="measured_at" type="datetime-local" required />
+          </label>
+          <label>
+            Note (optional)
+            <input name="note" maxLength={500} placeholder="Optional context for your care team" />
+          </label>
+        </div>
+        <button disabled={busy}>{busy ? 'Saving…' : 'Submit check-in'} →</button>
+      </form>
+      {result && (
+        <p role="status" className="feedback">
+          {result}
+        </p>
+      )}
+    </div>
+  );
 }
-function DocumentList({ token, patientId, onOpen, revision = 0 }: { token: string; patientId?: string; onOpen?: (id:string)=>void; revision?:number }) {
- const [items,setItems] = useState<DocumentMeta[]>([]); const [loading,setLoading]=useState(true); const [error,setError]=useState('');
- const load=useCallback(async()=>{setLoading(true);setError('');try{setItems((await workflow.documents(token,patientId)).items);}catch(e){setError(message(e));}finally{setLoading(false);}},[token,patientId]);
- // Fetch fresh scoped documents after mount or upload.
- // eslint-disable-next-line react-hooks/set-state-in-effect
- useEffect(()=>{void load();},[load,revision]);
- return <div className="card"><div className="card-title"><div><h3>Patient documents</h3><p>Documents are scoped by the server. Extracted facts require doctor review.</p></div><button className="secondary" onClick={()=>void load()} disabled={loading}>Refresh</button></div>{error && <div className="error" role="alert">{error} <button className="secondary" onClick={()=>void load()}>Retry</button></div>}{loading ? <p>Loading documents…</p> : !error && (items.length ? items.map(d=><div className="patient-row" key={d.id}><span className="patient-name"><strong>{d.filename}</strong><small>{d.extraction_status.replaceAll('_',' ')} · {d.uploaded_at}</small></span>{onOpen && <button onClick={()=>onOpen(d.id)}>Review extraction →</button>}</div>) : <div className="empty">No documents available.</div>)}</div>;
+
+function PatientList({
+  patients,
+  selectedId,
+  docCounts,
+  docCountsStatus,
+  enableSearch = false,
+  hasMore = false,
+  choose,
+}: {
+  patients: Patient[];
+  selectedId?: string | undefined;
+  docCounts: Record<string, number>;
+  docCountsStatus: 'loading' | 'ready' | 'unavailable';
+  enableSearch?: boolean;
+  hasMore?: boolean;
+  choose: (p: Patient) => void;
+}) {
+  const [query, setQuery] = useState('');
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return patients;
+    return patients.filter(
+      (p) =>
+        p.display_name.toLowerCase().includes(q) ||
+        formatDisplayName(p.display_name).toLowerCase().includes(q) ||
+        p.external_ref.toLowerCase().includes(q),
+    );
+  }, [patients, query]);
+
+  return (
+    <div className="card patient-list">
+      {enableSearch && (
+        <div className="patient-directory-toolbar">
+          <label className="patient-search-box">
+            <span className="sr-only">Search loaded patients</span>
+            <NavIcon name="search" />
+            <input
+              type="search"
+              aria-label="Search loaded patients"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Filter loaded patients by name or reference…"
+            />
+          </label>
+          <span className="directory-scope-note">
+            Showing {filtered.length} of {patients.length} loaded record(s)
+            {hasMore ? ' · Paginated list (load more below)' : ''}
+          </span>
+        </div>
+      )}
+
+      {filtered.length === 0 ? (
+        <div className="empty">
+          {patients.length === 0
+            ? 'No assigned patients available.'
+            : 'No loaded patient records match your filter.'}
+        </div>
+      ) : (
+        filtered.map((p) => {
+          const cleanName = formatDisplayName(p.display_name);
+          const authDocCount = docCounts[p.id];
+          const docLabel =
+            docCountsStatus === 'ready' && typeof authDocCount === 'number'
+              ? `${authDocCount} document${authDocCount === 1 ? '' : 's'}`
+              : docCountsStatus === 'loading'
+                ? 'loading documents…'
+                : 'documents via review tab';
+          return (
+            <button
+              className={`patient-row ${selectedId === p.id ? 'patient-row--active' : ''}`}
+              key={p.id}
+              onClick={() => choose(p)}
+            >
+              <span className="patient-avatar">{cleanName.charAt(0)}</span>
+              <span className="patient-name">
+                <strong>{cleanName}</strong>
+                <small>
+                  <span className="ref-badge">{p.external_ref}</span> · Patient record
+                </small>
+              </span>
+              <span className="patient-count">
+                <strong>{p.observation_count}</strong> observations · {docLabel}
+              </span>
+              <span className="row-arrow">Open record →</span>
+            </button>
+          );
+        })
+      )}
+    </div>
+  );
 }
+
+function PatientContextBar({
+  patients,
+  selected,
+  patientCursor,
+  morePatientsBusy = false,
+  selectedDocCount,
+  onSelect,
+  onMorePatients,
+}: {
+  patients: Patient[];
+  selected: Patient | null;
+  patientCursor: string | null;
+  morePatientsBusy?: boolean | undefined;
+  selectedDocCount?: number | null | undefined;
+  onSelect: (p: Patient | null) => void;
+  onMorePatients: () => void;
+}) {
+  return (
+    <div className="card selection patient-context-bar">
+      <div className="patient-context-bar__selector">
+        <label>
+          Selected patient
+          <select
+            value={selected?.id || ''}
+            onChange={(e) =>
+              onSelect(patients.find((p) => p.id === e.target.value) || null)
+            }
+          >
+            <option value="">Select an assigned patient</option>
+            {patients.map((p) => (
+              <option value={p.id} key={p.id}>
+                {formatDisplayName(p.display_name)} · {p.external_ref}
+              </option>
+            ))}
+          </select>
+        </label>
+        {patientCursor && (
+          <button
+            type="button"
+            className="secondary"
+            disabled={morePatientsBusy}
+            onClick={onMorePatients}
+          >
+            {morePatientsBusy ? 'Loading…' : 'Load more patients'}
+          </button>
+        )}
+      </div>
+
+      {selected && (
+        <div className="patient-context-bar__details">
+          <div className="patient-context-badges">
+            <span className="status status--ok">{selected.external_ref}</span>
+            <span className="status status--neutral">
+              {selected.observation_count} observation(s)
+            </span>
+            {typeof selectedDocCount === 'number' && (
+              <span className="status status--neutral">
+                {selectedDocCount} document(s)
+              </span>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const MAX_DOC_COUNT_PATIENTS = 10;
+
 export function App() {
- const [session,setSession] = useState<Session | null>(null); const [expired,setExpired] = useState(false); const [section,setSection] = useState<Section>('overview'); const [patients,setPatients] = useState<Patient[]>([]); const [patientsLoading,setPatientsLoading] = useState(true); const [patientsError,setPatientsError] = useState(''); const [patientCursor,setPatientCursor] = useState<string | null>(null); const [selected,setSelected] = useState<Patient | null>(null); const [timeline,setTimeline] = useState<Timeline | null>(null); const [observations,setObservations] = useState<Observation[]>([]); const [obsCursor,setObsCursor] = useState<string | null>(null); const [error,setError] = useState(''); const [loading,setLoading] = useState(false); const [revision,setRevision] = useState(0);
- useEffect(() => { const handle = () => { setSession(null); setSelected(null); setPatients([]); setPatientsLoading(true); setPatientsError(''); setObservations([]); setExpired(true); }; window.addEventListener('demo-session-expired', handle); return () => window.removeEventListener('demo-session-expired', handle); }, []);
- const token = session?.access_token; const role = session?.user.role;
- useEffect(() => { if (!token || role !== 'doctor') return; let active = true; api.patients(token).then(p => { if (active) { setPatients(p.items); setPatientCursor(p.next_cursor); setPatientsLoading(false); } }).catch(e => { if(active) { setPatientsError(message(e)); setPatientsLoading(false); } }); return () => { active = false; }; }, [token,role]);
- // Clear scoped data immediately when identity or patient changes, before asynchronous reads.
- // eslint-disable-next-line react-hooks/set-state-in-effect
- useEffect(() => { if (!token || !role) return; let active = true; setError(''); setObservations([]); setTimeline(null); setObsCursor(null); if (role === 'doctor' && !selected) return; if (role !== 'doctor' && role !== 'patient') return; setLoading(true); const calls = role === 'doctor' && selected ? Promise.all([api.timeline(token,selected.id), api.observations(token,selected.id)]) : Promise.all([Promise.resolve(null), api.checkins(token)]); calls.then(([t,p]) => { if (active) { setTimeline(t); setObservations(p.items); setObsCursor(p.next_cursor); } }).catch(e => { if (active) setError(message(e)); }).finally(() => { if(active) setLoading(false); }); return () => { active = false; }; },[token,role,selected,revision]);
- async function morePatients() { if (!token || !patientCursor) return; try { const p = await api.patients(token,patientCursor); setPatients(v => [...v,...p.items]); setPatientCursor(p.next_cursor); } catch(e) { setError(message(e)); } }
- async function moreObs() { if (!token || !obsCursor) return; try { const p = role === 'doctor' && selected ? await api.observations(token,selected.id,obsCursor) : await api.checkins(token,obsCursor); setObservations(v => [...v,...p.items]); setObsCursor(p.next_cursor); } catch(e) { setError(message(e)); } }
- if (!session) return <Login expired={expired} onLogin={s => { setSession(s); setExpired(false); setSection('overview'); setError(''); }} />;
- const nav: Section[] = role === 'doctor' ? ['overview','patients','timeline','documents','workflow','tasks'] : role === 'patient' ? ['overview','checkin','documents','tasks'] : ['overview'];
- const date = new Intl.DateTimeFormat(undefined,{month:'long',day:'numeric',year:'numeric'}).format(new Date());
- return <div className="app-shell"><aside className="sidebar"><Brand/><div className="nav-label">WORKSPACE</div><nav aria-label="Main navigation">{nav.map(n => <button key={n} className={section === n ? 'nav-item active' : 'nav-item'} onClick={() => { setSection(n); setError(''); }}><span aria-hidden="true">{icons[n]}</span>{labels[n]}</button>)}</nav><div className="sidebar-bottom"><div className="safety-box"><span>✳</span><div><strong>For learning only</strong><p>Synthetic data only.<br/>Not for clinical use.</p></div></div><div className="profile"><div className="avatar">{session.user.display_name.charAt(0)}</div><div><strong>{session.user.display_name}</strong><small>{role} account</small></div><button className="logout" onClick={() => { void (async () => { try { await api.logout(session.access_token); setSession(null); setSelected(null); setPatients([]); setPatientsLoading(true); setPatientsError(''); setObservations([]); } catch(e) { setError(message(e)); } })(); }} aria-label="Sign out">↗</button></div></div></aside><main className="main"><header className="topbar"><div><span>Workspace</span><span className="slash">/</span><strong>{labels[section]}</strong></div><div className="top-right"><span className="live-dot"/> SYNTHETIC DEMO <span className="top-date">{date}</span></div></header><div className="content"><div className="notice"><strong>✳ &nbsp; ACADEMIC / SYNTHETIC DATA ONLY</strong><span>Not for clinical use. No real patient data.</span></div><div className="page-heading"><div><div className="eyebrow">{role === 'doctor' ? 'DOCTOR WORKSPACE' : role === 'patient' ? 'PATIENT WORKSPACE' : 'WORKSPACE'}</div><h1>{section === 'overview' ? `Welcome back, ${session.user.display_name}` : labels[section]}</h1><p>{section === 'overview' ? 'A clear view of your follow-up workspace.' : section === 'patients' ? 'Select an assigned synthetic patient to explore their record.' : section === 'timeline' ? 'Explore observations and their provenance over time.' : section === 'documents' ? 'Manage synthetic documents and their evidence.' : section === 'checkin' ? 'Add a self-reported synthetic measurement.' : 'A human-reviewed workflow, grounded in evidence.'}</p></div><div className="date-pill">◷ &nbsp; {date}</div></div>{error && <div className="error" role="alert">{error}</div>}
- {role === 'demo_admin' && <div className="card empty">This interface supports doctor and patient accounts. Backend authorization remains authoritative.</div>}
- {role === 'doctor' && section === 'overview' && <><div className="hero"><div><div className="eyebrow light">YOUR WORKSPACE, AT A GLANCE</div><h2>Follow the full story.</h2><p>Review synthetic patient records, trace each fact to its source, and keep every decision in human hands.</p><button onClick={() => setSection('patients')}>View assigned patients →</button></div><div className="hero-art"><div className="art-cross">✳</div><div className="art-card">✧<span>Evidence first</span><small>Human review always</small></div></div></div><div className="stats"><div className="stat"><span className="icon-box">♙</span><small>ASSIGNED PATIENTS</small><strong>{patientsLoading ? '…' : patientsError ? '—' : patientCursor ? `${patients.length}+` : patients.length}</strong><p>Available in your workspace</p></div><div className="stat"><span className="icon-box amber">▤</span><small>DOCUMENT REVIEW</small><strong>Scoped</strong><p>Review patient documents</p></div><div className="stat"><span className="icon-box violet">✧</span><small>AGENT WORKFLOW</small><strong>Review</strong><p>Run after verification</p></div></div><div className="section-heading"><div><h2>Assigned patients</h2><p>Start by selecting a patient record.</p></div><button className="text-button" onClick={() => setSection('patients')}>View all →</button></div>{patientsLoading ? <div className="card empty">Loading patients…</div> : patientsError ? <div className="error" role="alert">{patientsError}</div> : <PatientList patients={patients.slice(0,4)} choose={p => { setSelected(p); setSection('timeline'); }}/>}</>}
- {role === 'doctor' && section === 'patients' && <>{patientsLoading ? <div className="card empty">Loading patients…</div> : patientsError ? <div className="error" role="alert">{patientsError}</div> : <PatientList patients={patients} choose={p => { setSelected(p); setSection('timeline'); }}/>} {patientCursor && <button className="secondary more" onClick={() => void morePatients()}>Load more patients</button>}</>}
- {role === 'doctor' && section === 'timeline' && <><div className="card selection"><label>Selected patient<select value={selected?.id || ''} onChange={e => setSelected(patients.find(p => p.id === e.target.value) || null)}><option value="">Select an assigned patient</option>{patients.map(p => <option value={p.id} key={p.id}>{p.display_name} · {p.external_ref}</option>)}</select></label>{patientCursor && <button className="secondary" onClick={() => void morePatients()}>Load more patients</button>}</div>{selected && <><div className="patient-banner"><div className="patient-avatar">{selected.display_name.charAt(0)}</div><div><h3>{selected.display_name}</h3><p>{selected.external_ref} · Synthetic patient</p></div><Status>assigned</Status></div><div className="card"><div className="card-title"><div><div className="eyebrow">LONGITUDINAL RECORD</div><h3>Patient timeline</h3><p>Newest observations returned by the timeline endpoint.</p></div><span className="icon-box">◷</span></div>{loading ? <div className="empty">Loading timeline…</div> : timeline ? <Observations rows={timeline.observations}/> : <div className="empty">Timeline unavailable.</div>}</div><div className="card"><div className="card-title"><div><h3>Observation history</h3><p>Measurements are displayed as recorded, not interpreted.</p></div></div>{loading ? <div className="empty">Loading observations…</div> : error ? <div className="empty">Observation history unavailable.</div> : <><MeasurementChart rows={observations}/><Observations rows={observations}/>{obsCursor && <button className="secondary more" onClick={() => void moreObs()}>Load more observations</button>}</>}</div></>}</>}
- {role === 'patient' && section === 'overview' && <><div className="hero patient-hero"><div><div className="eyebrow light">YOUR FOLLOW-UP SPACE</div><h2>A little more connected.</h2><p>Keep your synthetic check-ins and documents together in one simple workspace.</p><button onClick={() => setSection('checkin')}>Add a check-in →</button></div><div className="hero-art"><div className="art-cross">✳</div><div className="art-card">♡<span>Your space</span><small>Human review always</small></div></div></div><div className="section-heading"><div><h2>Recent check-ins</h2><p>Your entries are self-reported, not doctor-verified.</p></div></div><div className="card">{loading ? <div className="empty">Loading check-ins…</div> : error ? <div className="empty">Check-in history unavailable.</div> : <Observations rows={observations}/ >}{obsCursor && <button className="secondary more" onClick={() => void moreObs()}>Load more check-ins</button>}</div></>}
- {role === 'patient' && section === 'checkin' && <><CheckIn token={session.access_token} onSaved={() => setRevision(v => v+1)}/><div className="card"><h3>Your check-in history</h3><p>Self-reported entries are not doctor-verified.</p>{loading ? <div className="empty">Loading check-ins…</div> : error ? <div className="empty">Check-in history unavailable.</div> : <Observations rows={observations}/ >}{obsCursor && <button className="secondary more" onClick={() => void moreObs()}>Load more check-ins</button>}</div></>}
- {role === 'doctor' && (section === 'documents' || section === 'workflow' || section === 'tasks') && <div className="card selection"><label>Selected patient<select value={selected?.id || ''} onChange={e=>setSelected(patients.find(p=>p.id===e.target.value)||null)}><option value="">Select an assigned patient</option>{patients.map(p=><option key={p.id} value={p.id}>{p.display_name} · {p.external_ref}</option>)}</select></label>{patientCursor && <button className="secondary" onClick={()=>void morePatients()}>Load more patients</button>}</div>}
- {section === 'documents' && (role === 'patient' ? <><Upload token={session.access_token} onSaved={()=>setRevision(v=>v+1)}/><DocumentList token={session.access_token} revision={revision}/></> : role === 'doctor' ? selected ? <DocumentReview key={selected.id} token={session.access_token} patient={selected}/> : <div className="card empty">Select a patient to review documents.</div> : null)}{section === 'workflow' && role === 'doctor' && <WorkflowPanel key={selected?.id || 'none'} token={session.access_token} patient={selected}/ >}{section === 'tasks' && (role === 'patient' ? <FollowUps token={session.access_token}/> : selected ? <FollowUps key={selected.id} token={session.access_token} patientId={selected.id}/> : <div className="card empty">Select a patient to view follow-ups.</div>)}
- <footer>ACADEMIC DEMONSTRATION <span>•</span> SYNTHETIC DATA ONLY <span>•</span> NOT FOR CLINICAL USE</footer></div></main></div>;
+  const [session, setSession] = useState<Session | null>(null);
+  const [expired, setExpired] = useState(false);
+  const [section, setSection] = useState<Section>('overview');
+  const [patients, setPatients] = useState<Patient[]>([]);
+  const [patientsLoading, setPatientsLoading] = useState(true);
+  const [patientsError, setPatientsError] = useState('');
+  const [patientCursor, setPatientCursor] = useState<string | null>(null);
+  const [docCountsByPatientId, setDocCountsByPatientId] = useState<Record<string, number>>({});
+  const [docCountsStatus, setDocCountsStatus] = useState<'loading' | 'ready' | 'unavailable'>(
+    'loading',
+  );
+  const [selected, setSelected] = useState<Patient | null>(null);
+  const [timeline, setTimeline] = useState<Timeline | null>(null);
+  const [observations, setObservations] = useState<Observation[]>([]);
+  const [obsCursor, setObsCursor] = useState<string | null>(null);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [morePatientsBusy, setMorePatientsBusy] = useState(false);
+  const [moreObsBusy, setMoreObsBusy] = useState(false);
+  const [revision, setRevision] = useState(0);
+
+  const token = session?.access_token;
+  const role = session?.user.role;
+  const selectedPatientId = selected?.id ?? null;
+
+  const tokenRef = useRef<string | undefined>(token);
+  const roleRef = useRef<Session['user']['role'] | undefined>(role);
+  const selectedPatientIdRef = useRef<string | null>(selectedPatientId);
+  const revisionRef = useRef<number>(revision);
+  const patientsEpochRef = useRef(0);
+  const obsEpochRef = useRef(0);
+  const morePatientsLockRef = useRef(false);
+  const moreObsLockRef = useRef(false);
+
+  useEffect(() => {
+    tokenRef.current = token;
+    roleRef.current = role;
+    selectedPatientIdRef.current = selectedPatientId;
+    revisionRef.current = revision;
+  }, [token, role, selectedPatientId, revision]);
+
+  const invalidatePagination = useCallback(() => {
+    patientsEpochRef.current += 1;
+    obsEpochRef.current += 1;
+    morePatientsLockRef.current = false;
+    moreObsLockRef.current = false;
+    setMorePatientsBusy(false);
+    setMoreObsBusy(false);
+  }, []);
+
+  const selectPatient = useCallback((next: Patient | null) => {
+    selectedPatientIdRef.current = next?.id ?? null;
+    patientsEpochRef.current += 1;
+    obsEpochRef.current += 1;
+    morePatientsLockRef.current = false;
+    moreObsLockRef.current = false;
+    setMorePatientsBusy(false);
+    setMoreObsBusy(false);
+    setSelected(next);
+  }, []);
+
+  useEffect(() => {
+    const handle = () => {
+      tokenRef.current = undefined;
+      roleRef.current = undefined;
+      selectedPatientIdRef.current = null;
+      invalidatePagination();
+      setSession(null);
+      setSelected(null);
+      setPatients([]);
+      setPatientCursor(null);
+      setDocCountsByPatientId({});
+      setDocCountsStatus('loading');
+      setPatientsLoading(true);
+      setPatientsError('');
+      setObservations([]);
+      setObsCursor(null);
+      setTimeline(null);
+      setExpired(true);
+    };
+    window.addEventListener('demo-session-expired', handle);
+    return () => window.removeEventListener('demo-session-expired', handle);
+  }, [invalidatePagination]);
+
+  // P1-A: Re-fetch assigned patients on login AND whenever `revision` increments
+  // (e.g., after document verification promotes a new observation), updating both
+  // `patients` and the active `selected` patient counts without losing selection.
+  useEffect(() => {
+    patientsEpochRef.current += 1;
+    morePatientsLockRef.current = false;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setMorePatientsBusy(false);
+    if (!token || role !== 'doctor') return;
+    let active = true;
+    const reqEpoch = patientsEpochRef.current;
+    setPatientsLoading(true);
+    setPatientsError('');
+    api
+      .patients(token)
+      .then((p) => {
+        if (!active || patientsEpochRef.current !== reqEpoch) return;
+        setPatients(p.items);
+        setPatientCursor(p.next_cursor);
+        setPatientsLoading(false);
+        setSelected((prev) =>
+          prev ? (p.items.find((item) => item.id === prev.id) ?? prev) : null,
+        );
+      })
+      .catch((e) => {
+        if (active && patientsEpochRef.current === reqEpoch) {
+          setPatientsError(message(e));
+          setPatientsLoading(false);
+        }
+      });
+    return () => {
+      active = false;
+      patientsEpochRef.current += 1;
+    };
+  }, [token, role, revision]);
+
+  // Section 8 Discrepancy Resolution:
+  // `GET /api/v1/doctor/patients` returns a Phase-2 hardcoded placeholder `document_count = 0`
+  // on PatientRead (`backend/app/services/patients.py:132`). To display accurate document counts
+  // without inventing numbers or showing a false 0 when unavailable, query the authoritative
+  // doctor-scoped endpoint `GET /api/v1/demo/workflow/documents?patient_id={id}` for loaded patients.
+  useEffect(() => {
+    if (!token || role !== 'doctor') return;
+    if (patientsLoading) return;
+    if (patients.length === 0) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setDocCountsByPatientId({});
+      setDocCountsStatus('ready');
+      return;
+    }
+    let active = true;
+    const boundedPatients = patients.slice(0, MAX_DOC_COUNT_PATIENTS);
+    setDocCountsStatus('loading');
+
+    Promise.all(
+      boundedPatients.map(async (p) => {
+        const res = await workflow.documents(token, p.id);
+        if (!res || !Array.isArray(res.items)) {
+          throw new Error('Document list unavailable');
+        }
+        return [p.id, res.items.length] as const;
+      }),
+    )
+      .then((entries) => {
+        if (!active) return;
+        const map: Record<string, number> = {};
+        for (const [id, count] of entries) {
+          map[id] = count;
+        }
+        setDocCountsByPatientId(map);
+        setDocCountsStatus('ready');
+      })
+      .catch(() => {
+        if (!active) return;
+        setDocCountsByPatientId({});
+        setDocCountsStatus('unavailable');
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [token, role, patients, patientsLoading, revision]);
+
+  // P1-A: Clear scoped data immediately when identity or patient ID changes, and
+  // re-fetch timeline + observations whenever `revision` increments (such as after
+  // fact verification in DocumentReview). `active` flag prevents stale responses
+  // from a previously selected patient from overwriting the current patient.
+  useEffect(() => {
+    obsEpochRef.current += 1;
+    moreObsLockRef.current = false;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setMoreObsBusy(false);
+    if (!token || !role) return;
+    let active = true;
+    const reqEpoch = obsEpochRef.current;
+    setError('');
+    setObservations([]);
+    setTimeline(null);
+    setObsCursor(null);
+    if (role === 'doctor' && !selectedPatientId) return;
+    if (role !== 'doctor' && role !== 'patient') return;
+    setLoading(true);
+    const targetPatientId = selectedPatientId;
+    const calls =
+      role === 'doctor' && targetPatientId
+        ? Promise.all([
+            api.timeline(token, targetPatientId),
+            api.observations(token, targetPatientId),
+          ])
+        : Promise.all([Promise.resolve(null), api.checkins(token)]);
+
+    calls
+      .then(([t, p]) => {
+        if (!active || obsEpochRef.current !== reqEpoch) return;
+        if (role === 'doctor' && t && t.patient_id !== targetPatientId) return;
+        setTimeline(t);
+        setObservations(p.items);
+        setObsCursor(p.next_cursor);
+      })
+      .catch((e) => {
+        if (active && obsEpochRef.current === reqEpoch) setError(message(e));
+      })
+      .finally(() => {
+        if (active && obsEpochRef.current === reqEpoch) setLoading(false);
+      });
+    return () => {
+      active = false;
+      obsEpochRef.current += 1;
+    };
+  }, [token, role, selectedPatientId, revision]);
+
+  const triggerRefresh = useCallback(() => {
+    revisionRef.current += 1;
+    invalidatePagination();
+    setRevision((v) => v + 1);
+  }, [invalidatePagination]);
+
+  async function morePatients() {
+    if (
+      !token ||
+      role !== 'doctor' ||
+      !patientCursor ||
+      patientsLoading ||
+      morePatientsLockRef.current
+    ) {
+      return;
+    }
+    const reqEpoch = patientsEpochRef.current;
+    const reqToken = token;
+    const reqRole = role;
+    const reqPatientId = selectedPatientId;
+    const reqRevision = revision;
+    const reqCursor = patientCursor;
+    morePatientsLockRef.current = true;
+    setMorePatientsBusy(true);
+    try {
+      const p = await api.patients(reqToken, reqCursor);
+      if (
+        patientsEpochRef.current !== reqEpoch ||
+        tokenRef.current !== reqToken ||
+        roleRef.current !== reqRole ||
+        selectedPatientIdRef.current !== reqPatientId ||
+        revisionRef.current !== reqRevision
+      ) {
+        return;
+      }
+      setPatients((v) => {
+        const seen = new Set(v.map((item) => item.id));
+        return [...v, ...p.items.filter((item) => !seen.has(item.id))];
+      });
+      setPatientCursor(p.next_cursor);
+    } catch (e) {
+      if (
+        patientsEpochRef.current === reqEpoch &&
+        tokenRef.current === reqToken &&
+        roleRef.current === reqRole &&
+        selectedPatientIdRef.current === reqPatientId &&
+        revisionRef.current === reqRevision
+      ) {
+        setError(message(e));
+      }
+    } finally {
+      if (patientsEpochRef.current === reqEpoch) {
+        morePatientsLockRef.current = false;
+        setMorePatientsBusy(false);
+      }
+    }
+  }
+
+  async function moreObs() {
+    if (
+      !token ||
+      !role ||
+      !obsCursor ||
+      loading ||
+      moreObsLockRef.current ||
+      (role === 'doctor' && !selectedPatientId)
+    ) {
+      return;
+    }
+    const reqEpoch = obsEpochRef.current;
+    const reqToken = token;
+    const reqRole = role;
+    const reqPatientId = selectedPatientId;
+    const reqRevision = revision;
+    const reqCursor = obsCursor;
+    moreObsLockRef.current = true;
+    setMoreObsBusy(true);
+    try {
+      const p =
+        reqRole === 'doctor' && reqPatientId
+          ? await api.observations(reqToken, reqPatientId, reqCursor)
+          : await api.checkins(reqToken, reqCursor);
+      if (
+        obsEpochRef.current !== reqEpoch ||
+        tokenRef.current !== reqToken ||
+        roleRef.current !== reqRole ||
+        selectedPatientIdRef.current !== reqPatientId ||
+        revisionRef.current !== reqRevision
+      ) {
+        return;
+      }
+      setObservations((v) => {
+        const seen = new Set(v.map((item) => item.id));
+        return [...v, ...p.items.filter((item) => !seen.has(item.id))];
+      });
+      setObsCursor(p.next_cursor);
+    } catch (e) {
+      if (
+        obsEpochRef.current === reqEpoch &&
+        tokenRef.current === reqToken &&
+        roleRef.current === reqRole &&
+        selectedPatientIdRef.current === reqPatientId &&
+        revisionRef.current === reqRevision
+      ) {
+        setError(message(e));
+      }
+    } finally {
+      if (obsEpochRef.current === reqEpoch) {
+        moreObsLockRef.current = false;
+        setMoreObsBusy(false);
+      }
+    }
+  }
+
+  if (!session) {
+    return (
+      <Login
+        expired={expired}
+        onLogin={(s) => {
+          tokenRef.current = s.access_token;
+          roleRef.current = s.user.role;
+          selectedPatientIdRef.current = null;
+          invalidatePagination();
+          setSelected(null);
+          setPatients([]);
+          setPatientCursor(null);
+          setDocCountsByPatientId({});
+          setDocCountsStatus('loading');
+          setObservations([]);
+          setObsCursor(null);
+          setTimeline(null);
+          setSession(s);
+          setExpired(false);
+          setSection('overview');
+          setError('');
+        }}
+      />
+    );
+  }
+
+  const nav: Section[] =
+    role === 'doctor'
+      ? ['overview', 'patients', 'timeline', 'documents', 'workflow', 'tasks']
+      : role === 'patient'
+        ? ['overview', 'checkin', 'documents', 'tasks']
+        : ['overview'];
+
+  const date = new Intl.DateTimeFormat(undefined, {
+    month: 'long',
+    day: 'numeric',
+    year: 'numeric',
+  }).format(new Date());
+
+  const userDisplayName = formatDisplayName(session.user.display_name);
+  const selectedDisplayName = selected ? formatDisplayName(selected.display_name) : '';
+  const totalAuthoritativeDocs = Object.values(docCountsByPatientId).reduce(
+    (acc, n) => acc + n,
+    0,
+  );
+  const selectedDocCount = selected
+    ? docCountsStatus === 'ready'
+      ? (docCountsByPatientId[selected.id] ?? null)
+      : null
+    : null;
+
+  return (
+    <div className="app-shell">
+      <aside className="sidebar">
+        <Brand />
+        <div className="nav-label">
+          {role === 'doctor' ? 'CLINICIAN WORKSPACE' : 'PATIENT PORTAL'}
+        </div>
+        <nav aria-label="Main navigation">
+          {nav.map((n) => (
+            <button
+              key={n}
+              className={section === n ? 'nav-item active' : 'nav-item'}
+              onClick={() => {
+                setSection(n);
+                setError('');
+              }}
+            >
+              <span className="nav-icon-wrap">
+                <NavIcon name={n} />
+              </span>
+              {labels[n]}
+            </button>
+          ))}
+        </nav>
+
+        {role === 'doctor' && selected && (
+          <div className="sidebar-patient-pill">
+            <small>ACTIVE PATIENT</small>
+            <strong>{selectedDisplayName}</strong>
+            <span>{selected.external_ref}</span>
+          </div>
+        )}
+
+        <div className="sidebar-bottom">
+          <div className="profile">
+            <div className="avatar">{userDisplayName.charAt(0)}</div>
+            <div className="profile-meta">
+              <strong>{userDisplayName}</strong>
+              <small>{role === 'doctor' ? 'Clinician' : role} account</small>
+            </div>
+            <button
+              className="logout"
+              onClick={() => {
+                void (async () => {
+                  invalidatePagination();
+                  try {
+                    await api.logout(session.access_token);
+                    tokenRef.current = undefined;
+                    roleRef.current = undefined;
+                    selectedPatientIdRef.current = null;
+                    invalidatePagination();
+                    setSession(null);
+                    setSelected(null);
+                    setPatients([]);
+                    setPatientCursor(null);
+                    setDocCountsByPatientId({});
+                    setDocCountsStatus('loading');
+                    setPatientsLoading(true);
+                    setPatientsError('');
+                    setObservations([]);
+                    setObsCursor(null);
+                    setTimeline(null);
+                  } catch (e) {
+                    setError(message(e));
+                  }
+                })();
+              }}
+              aria-label="Sign out"
+              title="Sign out"
+            >
+              <NavIcon name="logout" />
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      <main className="main">
+        <header className="topbar">
+          <div className="topbar-breadcrumbs">
+            <span>{role === 'doctor' ? 'Clinician Workspace' : 'Patient Portal'}</span>
+            <span className="slash">/</span>
+            <strong>{labels[section]}</strong>
+            {role === 'doctor' && selected && (
+              <>
+                <span className="slash">/</span>
+                <span className="topbar-patient-tag">
+                  {selectedDisplayName} ({selected.external_ref})
+                </span>
+              </>
+            )}
+          </div>
+          <div className="top-right">
+            <span className="scope-disclosure-pill" role="note">
+              Academic prototype • Synthetic data • Not for clinical use
+            </span>
+            <span className="top-date">{date}</span>
+          </div>
+        </header>
+
+        <div className="content">
+          <div className="page-heading">
+            <div>
+              <div className="eyebrow">
+                {role === 'doctor'
+                  ? 'CARE COORDINATION & FOLLOW-UP WORKSPACE'
+                  : role === 'patient'
+                    ? 'PATIENT FOLLOW-UP PORTAL'
+                    : 'WORKSPACE'}
+              </div>
+              <h1>
+                {section === 'overview'
+                  ? `Welcome back, ${userDisplayName}`
+                  : labels[section]}
+              </h1>
+              <p>
+                {section === 'overview'
+                  ? role === 'doctor'
+                    ? 'Monitor assigned patient records, review laboratory documents, and finalize grounded follow-up summaries.'
+                    : 'Review your recorded measurements, submit home check-ins, and view clinician-approved follow-up summaries.'
+                  : section === 'patients'
+                    ? 'Select an assigned patient record to inspect longitudinal measurements, laboratory documents, and AI follow-up runs.'
+                    : section === 'timeline'
+                      ? 'Explore recorded measurements and their provenance over time without clinical interpretation.'
+                      : section === 'documents'
+                        ? 'Upload laboratory reports or review extracted document facts against original source files.'
+                        : section === 'checkin'
+                          ? 'Record a self-reported measurement for your longitudinal health record.'
+                          : section === 'workflow'
+                            ? 'Execute the evidence-bound AI follow-up workflow with mandatory clinician review and approval.'
+                            : 'Review in-app follow-up tasks and clinician-approved summaries.'}
+              </p>
+            </div>
+            {role === 'doctor' && section === 'overview' && (
+              <div className="actions">
+                <button type="button" onClick={() => setSection('patients')}>
+                  Patient directory →
+                </button>
+                {selected && (
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() => setSection('workflow')}
+                  >
+                    Open {selectedDisplayName} AI Follow-up
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
+          {error && (
+            <div className="error" role="alert">
+              {error}
+            </div>
+          )}
+
+          {role === 'demo_admin' && (
+            <div className="card empty">
+              This interface supports doctor and patient accounts. Backend authorization remains
+              authoritative.
+            </div>
+          )}
+
+          {role === 'doctor' && section === 'overview' && (
+            <>
+              <div className="stats">
+                <div className="stat">
+                  <span className="icon-box">
+                    <NavIcon name="patients" />
+                  </span>
+                  <small>ASSIGNED PATIENTS</small>
+                  <strong>
+                    {patientsLoading
+                      ? '…'
+                      : patientsError
+                        ? '—'
+                        : patientCursor
+                          ? `${patients.length}+`
+                          : patients.length}
+                  </strong>
+                  <p>Active patient records in your scope</p>
+                </div>
+                <div className="stat">
+                  <span className="icon-box teal">
+                    <NavIcon name="timeline" />
+                  </span>
+                  <small>RECORDED OBSERVATIONS</small>
+                  <strong>
+                    {patientsLoading
+                      ? '…'
+                      : patientsError
+                        ? '—'
+                        : patients.reduce((acc, p) => acc + p.observation_count, 0)}
+                  </strong>
+                  <p>Across loaded assigned patients</p>
+                </div>
+                <div className="stat">
+                  <span className="icon-box amber">
+                    <NavIcon name="documents" />
+                  </span>
+                  <small>UPLOADED DOCUMENTS</small>
+                  <strong data-testid="kpi-uploaded-documents">
+                    {patientsLoading || docCountsStatus === 'loading'
+                      ? '…'
+                      : patientsError || docCountsStatus === 'unavailable'
+                        ? 'Unavailable'
+                        : totalAuthoritativeDocs}
+                  </strong>
+                  <p>
+                    {docCountsStatus === 'unavailable'
+                      ? 'Document count endpoint unavailable'
+                      : patients.length > MAX_DOC_COUNT_PATIENTS
+                        ? `Across first ${MAX_DOC_COUNT_PATIENTS} loaded patients`
+                        : 'Authoritative count across loaded patients'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="section-heading">
+                <div>
+                  <h2>Assigned patient records</h2>
+                  <p>Select a patient to inspect their measurement timeline, documents, or AI follow-up.</p>
+                </div>
+                <button className="text-button" onClick={() => setSection('patients')}>
+                  Full patient directory →
+                </button>
+              </div>
+              {patientsLoading ? (
+                <div className="card empty">Loading patients…</div>
+              ) : patientsError ? (
+                <div className="error" role="alert">
+                  {patientsError}
+                </div>
+              ) : (
+                <PatientList
+                  patients={patients.slice(0, 6)}
+                  selectedId={selected?.id}
+                  docCounts={docCountsByPatientId}
+                  docCountsStatus={docCountsStatus}
+                  choose={(p) => {
+                    selectPatient(p);
+                    setSection('timeline');
+                  }}
+                />
+              )}
+            </>
+          )}
+
+          {role === 'doctor' && section === 'patients' && (
+            <>
+              {patientsLoading ? (
+                <div className="card empty">Loading patients…</div>
+              ) : patientsError ? (
+                <div className="error" role="alert">
+                  {patientsError}
+                </div>
+              ) : (
+                <PatientList
+                  patients={patients}
+                  selectedId={selected?.id}
+                  docCounts={docCountsByPatientId}
+                  docCountsStatus={docCountsStatus}
+                  enableSearch
+                  hasMore={Boolean(patientCursor)}
+                  choose={(p) => {
+                    selectPatient(p);
+                    setSection('timeline');
+                  }}
+                />
+              )}
+              {patientCursor && (
+                <button
+                  className="secondary more"
+                  disabled={patientsLoading || morePatientsBusy}
+                  onClick={() => void morePatients()}
+                >
+                  {morePatientsBusy ? 'Loading…' : 'Load more patients'}
+                </button>
+              )}
+            </>
+          )}
+
+          {role === 'doctor' &&
+            (section === 'timeline' ||
+              section === 'documents' ||
+              section === 'workflow' ||
+              section === 'tasks') && (
+              <PatientContextBar
+                patients={patients}
+                selected={selected}
+                patientCursor={patientCursor}
+                morePatientsBusy={patientsLoading || morePatientsBusy}
+                selectedDocCount={selectedDocCount}
+                onSelect={(p) => selectPatient(p)}
+                onMorePatients={() => void morePatients()}
+              />
+            )}
+
+          {role === 'doctor' && section === 'timeline' && (
+            <>
+              {!selected ? (
+                <div className="card empty">
+                  Select an assigned patient above to view their longitudinal measurement timeline.
+                </div>
+              ) : (
+                <>
+                  <div className="patient-banner">
+                    <div className="patient-avatar">{selectedDisplayName.charAt(0)}</div>
+                    <div>
+                      <h3>{selectedDisplayName}</h3>
+                      <p>
+                        <span className="ref-badge">{selected.external_ref}</span> · Patient record ·{' '}
+                        {selected.observation_count} recorded observation(s)
+                        {typeof selectedDocCount === 'number'
+                          ? ` · ${selectedDocCount} document(s)`
+                          : ''}
+                      </p>
+                    </div>
+                    <Status>assigned</Status>
+                  </div>
+
+                  <div className="card">
+                    <div className="card-title">
+                      <div>
+                        <div className="eyebrow">LONGITUDINAL SERIES &amp; PROVENANCE</div>
+                        <h3>Observation history</h3>
+                        <p>
+                          Measurements are plotted as recorded, with explicit provenance labels and
+                          no clinical interpretation.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        className="secondary"
+                        disabled={loading}
+                        onClick={triggerRefresh}
+                      >
+                        Refresh
+                      </button>
+                    </div>
+                    {loading ? (
+                      <div className="empty">Loading observations…</div>
+                    ) : error ? (
+                      <div className="empty">Observation history unavailable.</div>
+                    ) : (
+                      <>
+                        <MeasurementChart
+                          rows={observations}
+                          hasMore={Boolean(obsCursor)}
+                        />
+                        <Observations rows={observations} />
+                        {obsCursor && (
+                          <button
+                            className="secondary more"
+                            disabled={loading || moreObsBusy}
+                            onClick={() => void moreObs()}
+                          >
+                            {moreObsBusy ? 'Loading…' : 'Load more observations'}
+                          </button>
+                        )}
+                      </>
+                    )}
+                  </div>
+
+                  <div className="card">
+                    <div className="card-title">
+                      <div>
+                        <div className="eyebrow">LONGITUDINAL RECORD SNAPSHOT</div>
+                        <h3>Patient timeline</h3>
+                        <p>Newest observations returned by the longitudinal timeline endpoint.</p>
+                      </div>
+                      <span className="icon-box">
+                        <NavIcon name="timeline" />
+                      </span>
+                    </div>
+                    {loading ? (
+                      <div className="empty">Loading timeline…</div>
+                    ) : timeline ? (
+                      <Observations rows={timeline.observations} />
+                    ) : (
+                      <div className="empty">Timeline unavailable.</div>
+                    )}
+                  </div>
+                </>
+              )}
+            </>
+          )}
+
+          {role === 'patient' && section === 'overview' && (
+            <>
+              <div className="patient-overview-strip card">
+                <div>
+                  <div className="eyebrow">PATIENT PORTAL OVERVIEW</div>
+                  <h2>Your longitudinal health record</h2>
+                  <p>
+                    Submit home measurements, upload laboratory reports for doctor review, and view
+                    your approved follow-up summaries.
+                  </p>
+                </div>
+                <div className="actions">
+                  <button type="button" onClick={() => setSection('checkin')}>
+                    Record a check-in →
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() => setSection('tasks')}
+                  >
+                    Follow-up tasks &amp; summaries
+                  </button>
+                </div>
+              </div>
+
+              <div className="section-heading">
+                <div>
+                  <h2>Recent check-ins</h2>
+                  <p>Submitted entries are labelled self-reported until reviewed by your doctor.</p>
+                </div>
+                <button className="text-button" onClick={() => setSection('checkin')}>
+                  Record new →
+                </button>
+              </div>
+              <div className="card">
+                {loading ? (
+                  <div className="empty">Loading check-ins…</div>
+                ) : error ? (
+                  <div className="empty">Check-in history unavailable.</div>
+                ) : (
+                  <>
+                    <MeasurementChart rows={observations} hasMore={Boolean(obsCursor)} />
+                    <Observations rows={observations} />
+                  </>
+                )}
+                {obsCursor && (
+                  <button
+                    className="secondary more"
+                    disabled={loading || moreObsBusy}
+                    onClick={() => void moreObs()}
+                  >
+                    {moreObsBusy ? 'Loading…' : 'Load more check-ins'}
+                  </button>
+                )}
+              </div>
+            </>
+          )}
+
+          {role === 'patient' && section === 'checkin' && (
+            <>
+              <CheckIn token={session.access_token} onSaved={triggerRefresh} />
+              <div className="card">
+                <div className="eyebrow">RECORDED MEASUREMENTS</div>
+                <h3>Your check-in history</h3>
+                <p>Self-reported entries are validated for format only and are not doctor-verified.</p>
+                {loading ? (
+                  <div className="empty">Loading check-ins…</div>
+                ) : error ? (
+                  <div className="empty">Check-in history unavailable.</div>
+                ) : (
+                  <Observations rows={observations} />
+                )}
+                {obsCursor && (
+                  <button
+                    className="secondary more"
+                    disabled={loading || moreObsBusy}
+                    onClick={() => void moreObs()}
+                  >
+                    {moreObsBusy ? 'Loading…' : 'Load more check-ins'}
+                  </button>
+                )}
+              </div>
+            </>
+          )}
+
+          {section === 'documents' &&
+            (role === 'patient' ? (
+              <>
+                <Upload token={session.access_token} onSaved={triggerRefresh} />
+                <DocumentList token={session.access_token} revision={revision} />
+              </>
+            ) : role === 'doctor' ? (
+              selected ? (
+                <DocumentReview
+                  key={selected.id}
+                  token={session.access_token}
+                  patient={selected}
+                  revision={revision}
+                  onVerified={triggerRefresh}
+                />
+              ) : (
+                <div className="card empty">Select a patient to review documents.</div>
+              )
+            ) : null)}
+
+          {section === 'workflow' && role === 'doctor' && (
+            <WorkflowPanel
+              key={selected?.id || 'none'}
+              token={session.access_token}
+              patient={selected}
+              revision={revision}
+            />
+          )}
+
+          {section === 'tasks' &&
+            (role === 'patient' ? (
+              <FollowUps token={session.access_token} />
+            ) : selected ? (
+              <FollowUps
+                key={selected.id}
+                token={session.access_token}
+                patientId={selected.id}
+              />
+            ) : (
+              <div className="card empty">Select a patient to view follow-ups.</div>
+            ))}
+
+          <footer>
+            Academic prototype <span>•</span> Synthetic data <span>•</span> Not for clinical use
+            <span>•</span> EDUCATIONAL / SYNTHETIC DATA / NOT FOR CLINICAL USE
+          </footer>
+        </div>
+      </main>
+    </div>
+  );
 }
-function PatientList({ patients, choose }: { patients: Patient[]; choose: (p: Patient) => void }) { return <div className="card patient-list">{patients.length === 0 ? <div className="empty">No assigned patients available.</div> : patients.map(p => <button className="patient-row" key={p.id} onClick={() => choose(p)}><span className="patient-avatar">{p.display_name.charAt(0)}</span><span className="patient-name"><strong>{p.display_name}</strong><small>{p.external_ref} · Synthetic patient</small></span><span className="patient-count">{p.observation_count} observations</span><span className="row-arrow">→</span></button>)}</div>; }
