@@ -10,7 +10,8 @@ import {
   type Timeline,
   type VerifyInput,
 } from '../services/api';
-import { workflow, type DocumentMeta } from '../services/workflow';
+import { workflow, type DocumentMeta, type Task } from '../services/workflow';
+import { DashboardCharts } from '../components/DashboardCharts';
 import { MeasurementChart } from '../components/MeasurementChart';
 import { FollowUps, WorkflowPanel } from '../components/WorkflowPanel';
 import {
@@ -43,14 +44,25 @@ const labels: Record<Section, string> = {
   tasks: 'Follow-up Tasks',
 };
 
-function NavIcon({ name }: { name: Section | 'brand' | 'logout' | 'search' }) {
+function NavIcon({
+  name,
+}: {
+  name:
+    | Section
+    | 'brand'
+    | 'logout'
+    | 'search'
+    | 'calendar'
+    | 'shield'
+    | 'chevron';
+}) {
   const common = {
     width: 18,
     height: 18,
     viewBox: '0 0 24 24',
     fill: 'none',
     stroke: 'currentColor',
-    strokeWidth: 2,
+    strokeWidth: 1.85,
     strokeLinecap: 'round' as const,
     strokeLinejoin: 'round' as const,
     'aria-hidden': true,
@@ -58,33 +70,53 @@ function NavIcon({ name }: { name: Section | 'brand' | 'logout' | 'search' }) {
   switch (name) {
     case 'brand':
       return (
-        <svg {...common} width={20} height={20}>
-          <path d="M12 3v18M3 12h18" />
-          <rect x="4" y="4" width="16" height="16" rx="4" strokeWidth="1.75" />
+        <svg
+          width={22}
+          height={22}
+          viewBox="0 0 36 36"
+          fill="none"
+          aria-hidden="true"
+        >
+          <path
+            d="M18 28.5s-8.5-5.3-8.5-12.1c0-3 2.3-5.4 5.2-5.4 1.6 0 3.1.8 3.3 2 .2-1.2 1.7-2 3.3-2 2.9 0 5.2 2.4 5.2 5.4 0 6.8-8.5 12.1-8.5 12.1Z"
+            fill="#FFFFFF"
+            fillOpacity="0.16"
+            stroke="#FFFFFF"
+            strokeWidth="1.7"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M10.5 17.5h3.8l1.6-3.4 2.4 6.2 1.9-3.8 1.4 1h3.9"
+            stroke="#FFFFFF"
+            strokeWidth="2.1"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
         </svg>
       );
     case 'overview':
       return (
         <svg {...common}>
-          <rect x="3" y="3" width="7" height="7" rx="1.5" />
-          <rect x="14" y="3" width="7" height="7" rx="1.5" />
-          <rect x="3" y="14" width="7" height="7" rx="1.5" />
-          <rect x="14" y="14" width="7" height="7" rx="1.5" />
+          <rect x="3" y="3" width="8" height="9" rx="2" />
+          <rect x="13" y="3" width="8" height="5" rx="2" />
+          <rect x="13" y="10" width="8" height="11" rx="2" />
+          <rect x="3" y="14" width="8" height="7" rx="2" />
         </svg>
       );
     case 'patients':
       return (
         <svg {...common}>
           <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-          <circle cx="9" cy="7" r="4" />
+          <circle cx="9" cy="7" r="3.5" />
           <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
-          <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+          <path d="M16 3.5a3.5 3.5 0 0 1 0 7" />
         </svg>
       );
     case 'timeline':
       return (
         <svg {...common}>
-          <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
+          <path d="M3 12h3.5l2.5-6.5 4 13 3-8.5 2 2H21" />
+          <circle cx="19" cy="6" r="1.5" fill="currentColor" stroke="none" />
         </svg>
       );
     case 'documents':
@@ -92,31 +124,31 @@ function NavIcon({ name }: { name: Section | 'brand' | 'logout' | 'search' }) {
         <svg {...common}>
           <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
           <polyline points="14 2 14 8 20 8" />
-          <line x1="8" y1="13" x2="16" y2="13" />
-          <line x1="8" y1="17" x2="13" y2="17" />
+          <path d="m9 15 2 2 4-4" />
         </svg>
       );
     case 'checkin':
       return (
         <svg {...common}>
-          <path d="M12 20h9" />
-          <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+          <path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2" />
+          <rect x="9" y="3" width="6" height="4" rx="1" />
+          <path d="M9 14h2l1.5-2.5L14 16l1.5-2H17" />
         </svg>
       );
     case 'workflow':
       return (
         <svg {...common}>
-          <circle cx="6" cy="6" r="3" />
-          <circle cx="18" cy="6" r="3" />
-          <circle cx="12" cy="18" r="3" />
-          <path d="M8.7 7.5 10.8 15.2M15.3 7.5l-2.1 7.7M9 6h6" />
+          <circle cx="6" cy="6" r="2.75" />
+          <circle cx="18" cy="6" r="2.75" />
+          <circle cx="12" cy="18" r="2.75" />
+          <path d="M8.4 7.6 10.6 15.3M15.6 7.6l-2.2 7.7M8.8 6h6.4" />
         </svg>
       );
     case 'tasks':
       return (
         <svg {...common}>
-          <polyline points="9 11 12 14 22 4" />
-          <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+          <rect x="3" y="4" width="18" height="17" rx="2.5" />
+          <path d="m8 12.5 2.5 2.5 5.5-5.5" />
         </svg>
       );
     case 'logout':
@@ -130,8 +162,30 @@ function NavIcon({ name }: { name: Section | 'brand' | 'logout' | 'search' }) {
     case 'search':
       return (
         <svg {...common} width={15} height={15}>
-          <circle cx="11" cy="11" r="8" />
+          <circle cx="11" cy="11" r="7.5" />
           <line x1="21" y1="21" x2="16.65" y2="16.65" />
+        </svg>
+      );
+    case 'calendar':
+      return (
+        <svg {...common} width={14} height={14}>
+          <rect x="3" y="4" width="18" height="18" rx="2" />
+          <line x1="16" y1="2" x2="16" y2="6" />
+          <line x1="8" y1="2" x2="8" y2="6" />
+          <line x1="3" y1="10" x2="21" y2="10" />
+        </svg>
+      );
+    case 'shield':
+      return (
+        <svg {...common} width={14} height={14}>
+          <path d="M12 2.5 20 6v6c0 5.2-3.4 9.2-8 10.5-4.6-1.3-8-5.3-8-10.5V6l8-3.5Z" />
+          <path d="m9.5 12 1.8 1.8 3.5-3.8" />
+        </svg>
+      );
+    case 'chevron':
+      return (
+        <svg {...common} width={13} height={13}>
+          <polyline points="9 18 15 12 9 6" />
         </svg>
       );
   }
@@ -213,7 +267,7 @@ function Login({
       <aside className="login-story">
         <Brand />
         <div className="login-story__body">
-          <div className="eyebrow light">ENTERPRISE CLINICAL FOLLOW-UP PLATFORM</div>
+          <div className="eyebrow light">ACADEMIC CARE COORDINATION PLATFORM</div>
           <h1>Evidence-grounded care coordination.</h1>
           <p>
             Review longitudinal patient measurements, verify laboratory documents against
@@ -221,39 +275,44 @@ function Login({
           </p>
 
           <div className="login-artwork" aria-hidden="true">
-            <svg viewBox="0 0 420 150" className="login-artwork__svg">
-              <defs>
-                <linearGradient id="cnLineGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-                  <stop offset="0%" stopColor="#60A5FA" />
-                  <stop offset="100%" stopColor="#2DD4BF" />
-                </linearGradient>
-              </defs>
-              <rect
-                x="1"
-                y="1"
-                width="418"
-                height="148"
-                rx="12"
-                fill="rgba(255,255,255,0.04)"
-                stroke="rgba(255,255,255,0.12)"
-              />
-              <line x1="28" y1="38" x2="392" y2="38" stroke="rgba(255,255,255,0.08)" strokeDasharray="4 4" />
-              <line x1="28" y1="76" x2="392" y2="76" stroke="rgba(255,255,255,0.08)" strokeDasharray="4 4" />
-              <line x1="28" y1="114" x2="392" y2="114" stroke="rgba(255,255,255,0.08)" strokeDasharray="4 4" />
-              <polyline
-                fill="none"
-                stroke="url(#cnLineGrad)"
-                strokeWidth="3"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                points="42,102 128,84 214,62 300,68 378,44"
-              />
-              <circle cx="42" cy="102" r="5" fill="#142B49" stroke="#60A5FA" strokeWidth="2.5" />
-              <circle cx="128" cy="84" r="5" fill="#142B49" stroke="#60A5FA" strokeWidth="2.5" />
-              <circle cx="214" cy="62" r="5.5" fill="#0D9488" stroke="#FFFFFF" strokeWidth="2" />
-              <circle cx="300" cy="68" r="5" fill="#142B49" stroke="#60A5FA" strokeWidth="2.5" />
-              <circle cx="378" cy="44" r="6" fill="#0D9488" stroke="#FFFFFF" strokeWidth="2" />
-            </svg>
+            <div className="login-preview-card">
+              <div className="login-preview-card__top">
+                <span>Longitudinal Evidence Preview</span>
+                <span className="login-preview-pill">Human-in-the-loop</span>
+              </div>
+              <svg viewBox="0 0 420 140" className="login-artwork__svg">
+                <defs>
+                  <linearGradient id="cnLineGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                    <stop offset="0%" stopColor="#5EEAD4" />
+                    <stop offset="100%" stopColor="#38BDF8" />
+                  </linearGradient>
+                  <linearGradient id="cnAreaPreview" x1="0%" y1="0%" x2="0%" y2="100%">
+                    <stop offset="0%" stopColor="rgba(94, 234, 212, 0.25)" />
+                    <stop offset="100%" stopColor="rgba(94, 234, 212, 0)" />
+                  </linearGradient>
+                </defs>
+                <line x1="20" y1="32" x2="400" y2="32" stroke="rgba(255,255,255,0.08)" strokeDasharray="4 4" />
+                <line x1="20" y1="70" x2="400" y2="70" stroke="rgba(255,255,255,0.08)" strokeDasharray="4 4" />
+                <line x1="20" y1="108" x2="400" y2="108" stroke="rgba(255,255,255,0.08)" strokeDasharray="4 4" />
+                <polygon
+                  fill="url(#cnAreaPreview)"
+                  points="36,100 124,80 212,56 300,64 384,38 384,120 36,120"
+                />
+                <polyline
+                  fill="none"
+                  stroke="url(#cnLineGrad)"
+                  strokeWidth="3"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  points="36,100 124,80 212,56 300,64 384,38"
+                />
+                <circle cx="36" cy="100" r="5" fill="#0A222E" stroke="#5EEAD4" strokeWidth="2.5" />
+                <circle cx="124" cy="80" r="5" fill="#0A222E" stroke="#5EEAD4" strokeWidth="2.5" />
+                <circle cx="212" cy="56" r="5.5" fill="#14B8A6" stroke="#FFFFFF" strokeWidth="2" />
+                <circle cx="300" cy="64" r="5" fill="#0A222E" stroke="#38BDF8" strokeWidth="2.5" />
+                <circle cx="384" cy="38" r="6" fill="#14B8A6" stroke="#FFFFFF" strokeWidth="2" />
+              </svg>
+            </div>
             <div className="login-pillars">
               <div className="login-pillar">
                 <strong>Source-Verified Documents</strong>
@@ -760,11 +819,19 @@ function DocumentReview({
     pages: { page_index: number; text: string; extractor: string }[];
   } | null>(null);
   const [sourceOpened, setSourceOpened] = useState(false);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [previewMime, setPreviewMime] = useState<string>('');
   const [verificationsByFactId, setVerificationsByFactId] = useState<
     Record<string, FactVerificationEvidence>
   >({});
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+    };
+  }, [previewUrl]);
 
   const load = useCallback(
     async (value: string, filename?: string) => {
@@ -799,6 +866,23 @@ function DocumentReview({
     }
   }
 
+  async function toggleInlinePreview() {
+    if (previewUrl) {
+      URL.revokeObjectURL(previewUrl);
+      setPreviewUrl(null);
+      setPreviewMime('');
+      return;
+    }
+    try {
+      const blob = await api.file(token, doc);
+      setSourceOpened(true);
+      setPreviewMime(blob.type || '');
+      setPreviewUrl(URL.createObjectURL(blob));
+    } catch (e) {
+      setError(message(e));
+    }
+  }
+
   async function readText() {
     try {
       setText(await api.text(token, doc));
@@ -821,6 +905,11 @@ function DocumentReview({
         onOpen={(id, fname) => {
           setText(null);
           setSourceOpened(false);
+          if (previewUrl) {
+            URL.revokeObjectURL(previewUrl);
+            setPreviewUrl(null);
+            setPreviewMime('');
+          }
           setVerificationsByFactId({});
           void load(id, fname);
         }}
@@ -854,6 +943,9 @@ function DocumentReview({
             <button type="button" className="secondary" onClick={() => void source()}>
               Open original source ↗
             </button>
+            <button type="button" className="secondary" onClick={() => void toggleInlinePreview()}>
+              {previewUrl ? 'Hide inline preview' : 'Preview source inline'}
+            </button>
             <button type="button" className="secondary" onClick={() => void readText()}>
               View extracted text
             </button>
@@ -861,6 +953,30 @@ function DocumentReview({
               <span className="status status--ok">Original source opened in session</span>
             )}
           </div>
+
+          {previewUrl && (
+            <div className="source-preview-box">
+              <div className="source-preview-box__head">
+                <span>Original source preview {docFilename ? `· ${docFilename}` : ''}</span>
+                <button
+                  type="button"
+                  className="text-button"
+                  onClick={() => {
+                    URL.revokeObjectURL(previewUrl);
+                    setPreviewUrl(null);
+                    setPreviewMime('');
+                  }}
+                >
+                  Close preview
+                </button>
+              </div>
+              {previewMime.startsWith('image/') ? (
+                <img src={previewUrl} alt={docFilename || 'Original laboratory report'} />
+              ) : (
+                <iframe src={previewUrl} title={docFilename || 'Original laboratory document'} />
+              )}
+            </div>
+          )}
 
           <p className="subtle">
             Extracted text is engine output, not source truth. Compare against the original
@@ -1189,9 +1305,15 @@ export function App() {
   const [patientsError, setPatientsError] = useState('');
   const [patientCursor, setPatientCursor] = useState<string | null>(null);
   const [docCountsByPatientId, setDocCountsByPatientId] = useState<Record<string, number>>({});
+  const [docsByPatientId, setDocsByPatientId] = useState<Record<string, DocumentMeta[]>>({});
   const [docCountsStatus, setDocCountsStatus] = useState<'loading' | 'ready' | 'unavailable'>(
     'loading',
   );
+  const [overviewTasks, setOverviewTasks] = useState<Task[]>([]);
+  const [overviewTasksStatus, setOverviewTasksStatus] = useState<
+    'loading' | 'ready' | 'unavailable'
+  >('loading');
+  const [patientDocsCount, setPatientDocsCount] = useState<number | null>(null);
   const [selected, setSelected] = useState<Patient | null>(null);
   const [timeline, setTimeline] = useState<Timeline | null>(null);
   const [observations, setObservations] = useState<Observation[]>([]);
@@ -1253,7 +1375,11 @@ export function App() {
       setPatients([]);
       setPatientCursor(null);
       setDocCountsByPatientId({});
+      setDocsByPatientId({});
       setDocCountsStatus('loading');
+      setOverviewTasks([]);
+      setOverviewTasksStatus('loading');
+      setPatientDocsCount(null);
       setPatientsLoading(true);
       setPatientsError('');
       setObservations([]);
@@ -1312,6 +1438,7 @@ export function App() {
     if (patients.length === 0) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setDocCountsByPatientId({});
+      setDocsByPatientId({});
       setDocCountsStatus('ready');
       return;
     }
@@ -1325,21 +1452,25 @@ export function App() {
         if (!res || !Array.isArray(res.items)) {
           throw new Error('Document list unavailable');
         }
-        return [p.id, res.items.length] as const;
+        return [p.id, res.items] as const;
       }),
     )
       .then((entries) => {
         if (!active) return;
-        const map: Record<string, number> = {};
-        for (const [id, count] of entries) {
-          map[id] = count;
+        const countMap: Record<string, number> = {};
+        const docsMap: Record<string, DocumentMeta[]> = {};
+        for (const [id, list] of entries) {
+          countMap[id] = list.length;
+          docsMap[id] = list;
         }
-        setDocCountsByPatientId(map);
+        setDocCountsByPatientId(countMap);
+        setDocsByPatientId(docsMap);
         setDocCountsStatus('ready');
       })
       .catch(() => {
         if (!active) return;
         setDocCountsByPatientId({});
+        setDocsByPatientId({});
         setDocCountsStatus('unavailable');
       });
 
@@ -1347,6 +1478,41 @@ export function App() {
       active = false;
     };
   }, [token, role, patients, patientsLoading, revision]);
+
+  // Dashboard task and patient-document summaries (real API only, graceful fallback if workflow disabled)
+  useEffect(() => {
+    if (!token || (role !== 'doctor' && role !== 'patient')) return;
+    let active = true;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setOverviewTasksStatus('loading');
+    const tasksPromise = workflow
+      .tasks(token)
+      .then((res) => (res && Array.isArray(res.items) ? res.items : null))
+      .catch(() => null);
+    const docsPromise =
+      role === 'patient'
+        ? workflow
+            .documents(token)
+            .then((res) => (res && Array.isArray(res.items) ? res.items.length : null))
+            .catch(() => null)
+        : Promise.resolve(null);
+
+    void Promise.all([tasksPromise, docsPromise]).then(([tasksList, patDocs]) => {
+      if (!active) return;
+      if (tasksList) {
+        setOverviewTasks(tasksList);
+        setOverviewTasksStatus('ready');
+      } else {
+        setOverviewTasks([]);
+        setOverviewTasksStatus('unavailable');
+      }
+      setPatientDocsCount(patDocs);
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [token, role, revision]);
 
   // P1-A: Clear scoped data immediately when identity or patient ID changes, and
   // re-fetch timeline + observations whenever `revision` increments (such as after
@@ -1523,7 +1689,11 @@ export function App() {
           setPatients([]);
           setPatientCursor(null);
           setDocCountsByPatientId({});
+          setDocsByPatientId({});
           setDocCountsStatus('loading');
+          setOverviewTasks([]);
+          setOverviewTasksStatus('loading');
+          setPatientDocsCount(null);
           setObservations([]);
           setObsCursor(null);
           setTimeline(null);
@@ -1560,6 +1730,13 @@ export function App() {
       ? (docCountsByPatientId[selected.id] ?? null)
       : null
     : null;
+  const pendingReviewDocs = Object.entries(docsByPatientId).flatMap(([pid, list]) => {
+    const owner = patients.find((p) => p.id === pid);
+    return list
+      .filter((doc) => doc.extraction_status !== 'verified')
+      .map((doc) => ({ doc, patient: owner }));
+  });
+  const openOverviewTasks = overviewTasks.filter((t) => t.status === 'open');
 
   return (
     <div className="app-shell">
@@ -1591,6 +1768,38 @@ export function App() {
             <small>ACTIVE PATIENT</small>
             <strong>{selectedDisplayName}</strong>
             <span>{selected.external_ref}</span>
+            <div className="sidebar-patient-links">
+              <button
+                type="button"
+                className="sidebar-quick-btn"
+                onClick={() => {
+                  setSection('timeline');
+                  setError('');
+                }}
+              >
+                Timeline
+              </button>
+              <button
+                type="button"
+                className="sidebar-quick-btn"
+                onClick={() => {
+                  setSection('documents');
+                  setError('');
+                }}
+              >
+                Docs
+              </button>
+              <button
+                type="button"
+                className="sidebar-quick-btn"
+                onClick={() => {
+                  setSection('workflow');
+                  setError('');
+                }}
+              >
+                Workflow
+              </button>
+            </div>
           </div>
         )}
 
@@ -1617,7 +1826,11 @@ export function App() {
                     setPatients([]);
                     setPatientCursor(null);
                     setDocCountsByPatientId({});
+                    setDocsByPatientId({});
                     setDocCountsStatus('loading');
+                    setOverviewTasks([]);
+                    setOverviewTasksStatus('loading');
+                    setPatientDocsCount(null);
                     setPatientsLoading(true);
                     setPatientsError('');
                     setObservations([]);
@@ -1640,23 +1853,37 @@ export function App() {
       <main className="main">
         <header className="topbar">
           <div className="topbar-breadcrumbs">
-            <span>{role === 'doctor' ? 'Clinician Workspace' : 'Patient Portal'}</span>
-            <span className="slash">/</span>
-            <strong>{labels[section]}</strong>
+            <span className="topbar-workspace-badge">
+              <span className="topbar-live-dot" aria-hidden="true" />
+              {role === 'doctor' ? 'Clinician Workspace' : 'Patient Portal'}
+            </span>
+            <span className="slash" aria-hidden="true">
+              <NavIcon name="chevron" />
+            </span>
+            <strong className="topbar-section-title">{labels[section]}</strong>
             {role === 'doctor' && selected && (
               <>
-                <span className="slash">/</span>
+                <span className="slash" aria-hidden="true">
+                  <NavIcon name="chevron" />
+                </span>
                 <span className="topbar-patient-tag">
-                  {selectedDisplayName} ({selected.external_ref})
+                  <span className="topbar-patient-dot" aria-hidden="true">
+                    {selectedDisplayName.charAt(0)}
+                  </span>
+                  {selectedDisplayName} · {selected.external_ref}
                 </span>
               </>
             )}
           </div>
           <div className="top-right">
             <span className="scope-disclosure-pill" role="note">
-              Academic prototype • Synthetic data • Not for clinical use
+              <NavIcon name="shield" />
+              <span>Academic prototype • Synthetic data • Not for clinical use</span>
             </span>
-            <span className="top-date">{date}</span>
+            <span className="top-date">
+              <NavIcon name="calendar" />
+              <span>{date}</span>
+            </span>
           </div>
         </header>
 
@@ -1726,12 +1953,14 @@ export function App() {
 
           {role === 'doctor' && section === 'overview' && (
             <>
-              <div className="stats">
+              <div className="stats stats--four">
                 <div className="stat">
-                  <span className="icon-box">
-                    <NavIcon name="patients" />
-                  </span>
-                  <small>ASSIGNED PATIENTS</small>
+                  <div className="stat-top">
+                    <small>ASSIGNED PATIENTS</small>
+                    <span className="icon-box">
+                      <NavIcon name="patients" />
+                    </span>
+                  </div>
                   <strong>
                     {patientsLoading
                       ? '…'
@@ -1744,10 +1973,12 @@ export function App() {
                   <p>Active patient records in your scope</p>
                 </div>
                 <div className="stat">
-                  <span className="icon-box teal">
-                    <NavIcon name="timeline" />
-                  </span>
-                  <small>RECORDED OBSERVATIONS</small>
+                  <div className="stat-top">
+                    <small>RECORDED OBSERVATIONS</small>
+                    <span className="icon-box teal">
+                      <NavIcon name="timeline" />
+                    </span>
+                  </div>
                   <strong>
                     {patientsLoading
                       ? '…'
@@ -1758,10 +1989,12 @@ export function App() {
                   <p>Across loaded assigned patients</p>
                 </div>
                 <div className="stat">
-                  <span className="icon-box amber">
-                    <NavIcon name="documents" />
-                  </span>
-                  <small>UPLOADED DOCUMENTS</small>
+                  <div className="stat-top">
+                    <small>UPLOADED DOCUMENTS</small>
+                    <span className="icon-box amber">
+                      <NavIcon name="documents" />
+                    </span>
+                  </div>
                   <strong data-testid="kpi-uploaded-documents">
                     {patientsLoading || docCountsStatus === 'loading'
                       ? '…'
@@ -1772,40 +2005,224 @@ export function App() {
                   <p>
                     {docCountsStatus === 'unavailable'
                       ? 'Document count endpoint unavailable'
-                      : patients.length > MAX_DOC_COUNT_PATIENTS
-                        ? `Across first ${MAX_DOC_COUNT_PATIENTS} loaded patients`
-                        : 'Authoritative count across loaded patients'}
+                      : pendingReviewDocs.length > 0
+                        ? `${pendingReviewDocs.length} awaiting clinician review`
+                        : patients.length > MAX_DOC_COUNT_PATIENTS
+                          ? `Across first ${MAX_DOC_COUNT_PATIENTS} loaded patients`
+                          : 'Authoritative count across loaded patients'}
+                  </p>
+                </div>
+                <div className="stat">
+                  <div className="stat-top">
+                    <small>OPEN FOLLOW-UP TASKS</small>
+                    <span className="icon-box">
+                      <NavIcon name="tasks" />
+                    </span>
+                  </div>
+                  <strong>
+                    {overviewTasksStatus === 'loading'
+                      ? '…'
+                      : overviewTasksStatus === 'unavailable'
+                        ? '—'
+                        : openOverviewTasks.length}
+                  </strong>
+                  <p>
+                    {overviewTasksStatus === 'unavailable'
+                      ? 'Workflow task summary unavailable'
+                      : `${overviewTasks.length} total task(s) recorded`}
                   </p>
                 </div>
               </div>
 
-              <div className="section-heading">
-                <div>
-                  <h2>Assigned patient records</h2>
-                  <p>Select a patient to inspect their measurement timeline, documents, or AI follow-up.</p>
+              {!patientsLoading && !patientsError && patients.length > 0 && (
+                <div className="guidance-banner">
+                  <div>
+                    <strong>
+                      {selected
+                        ? `Active record: ${selectedDisplayName} (${selected.external_ref})`
+                        : 'Select an assigned patient to begin review'}
+                    </strong>
+                    <p>
+                      {selected
+                        ? 'Inspect longitudinal trends, verify uploaded reports against original files, or launch a grounded follow-up run.'
+                        : 'Choose any patient below to view measurements, laboratory verification status, and follow-up tasks.'}
+                    </p>
+                  </div>
+                  {selected && (
+                    <div className="actions">
+                      <button
+                        type="button"
+                        className="secondary"
+                        onClick={() => setSection('timeline')}
+                      >
+                        View timeline
+                      </button>
+                      <button
+                        type="button"
+                        className="secondary"
+                        onClick={() => setSection('documents')}
+                      >
+                        Review docs
+                      </button>
+                    </div>
+                  )}
                 </div>
-                <button className="text-button" onClick={() => setSection('patients')}>
-                  Full patient directory →
-                </button>
-              </div>
-              {patientsLoading ? (
-                <div className="card empty">Loading patients…</div>
-              ) : patientsError ? (
-                <div className="error" role="alert">
-                  {patientsError}
-                </div>
-              ) : (
-                <PatientList
-                  patients={patients.slice(0, 6)}
-                  selectedId={selected?.id}
-                  docCounts={docCountsByPatientId}
+              )}
+
+              {!patientsLoading && !patientsError && patients.length > 0 && (
+                <DashboardCharts
+                  patients={patients}
+                  docsByPatientId={docsByPatientId}
                   docCountsStatus={docCountsStatus}
-                  choose={(p) => {
+                  tasks={overviewTasks}
+                  tasksStatus={overviewTasksStatus}
+                  onSelectPatient={(p) => {
                     selectPatient(p);
                     setSection('timeline');
                   }}
                 />
               )}
+
+              <div className="dashboard-grid">
+                <section aria-label="Assigned patient overview">
+                  <div className="section-heading">
+                    <div>
+                      <h2>Assigned patient records</h2>
+                      <p>Select a patient to inspect their measurement timeline, documents, or AI follow-up.</p>
+                    </div>
+                    <button className="text-button" onClick={() => setSection('patients')}>
+                      Full patient directory →
+                    </button>
+                  </div>
+                  {patientsLoading ? (
+                    <div className="card empty">Loading patients…</div>
+                  ) : patientsError ? (
+                    <div className="error" role="alert">
+                      {patientsError}
+                    </div>
+                  ) : (
+                    <PatientList
+                      patients={patients.slice(0, 6)}
+                      selectedId={selected?.id}
+                      docCounts={docCountsByPatientId}
+                      docCountsStatus={docCountsStatus}
+                      choose={(p) => {
+                        selectPatient(p);
+                        setSection('timeline');
+                      }}
+                    />
+                  )}
+                </section>
+
+                <aside className="dashboard-side" aria-label="Clinician review queues">
+                  <div className="card dashboard-queue-card">
+                    <div className="card-title">
+                      <div>
+                        <div className="eyebrow">DOCUMENT QUEUE</div>
+                        <h3>Documents needing review</h3>
+                      </div>
+                      <span
+                        className={`status ${
+                          pendingReviewDocs.length > 0 ? 'status--warn' : 'status--ok'
+                        }`}
+                      >
+                        {docCountsStatus === 'ready'
+                          ? `${pendingReviewDocs.length} pending`
+                          : docCountsStatus}
+                      </span>
+                    </div>
+                    {docCountsStatus === 'loading' ? (
+                      <p className="subtle">Checking patient documents…</p>
+                    ) : docCountsStatus === 'unavailable' ? (
+                      <p className="subtle">Document review queue unavailable.</p>
+                    ) : pendingReviewDocs.length === 0 ? (
+                      <div className="empty-inline">
+                        <p>All loaded documents verified</p>
+                        <small>No pending OCR or extraction verifications found.</small>
+                      </div>
+                    ) : (
+                      <div className="queue-list">
+                        {pendingReviewDocs.slice(0, 5).map(({ doc, patient: owner }) => (
+                          <div className="queue-item" key={doc.id}>
+                            <div className="queue-item__meta">
+                              <strong>{doc.filename}</strong>
+                              <small>
+                                {owner ? formatDisplayName(owner.display_name) : 'Assigned patient'} ·{' '}
+                                {doc.extraction_status.replaceAll('_', ' ')}
+                              </small>
+                            </div>
+                            {owner && (
+                              <button
+                                type="button"
+                                className="secondary queue-item__btn"
+                                onClick={() => {
+                                  selectPatient(owner);
+                                  setSection('documents');
+                                }}
+                              >
+                                Inspect →
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="card dashboard-queue-card">
+                    <div className="card-title">
+                      <div>
+                        <div className="eyebrow">FOLLOW-UP QUEUE</div>
+                        <h3>Active in-app tasks</h3>
+                      </div>
+                      <span className="status status--neutral">
+                        {overviewTasksStatus === 'ready'
+                          ? `${openOverviewTasks.length} open`
+                          : overviewTasksStatus}
+                      </span>
+                    </div>
+                    {overviewTasksStatus === 'loading' ? (
+                      <p className="subtle">Loading follow-up tasks…</p>
+                    ) : overviewTasksStatus === 'unavailable' ? (
+                      <p className="subtle">Follow-up tasks are unavailable when workflow API is off.</p>
+                    ) : openOverviewTasks.length === 0 ? (
+                      <div className="empty-inline">
+                        <p>No open follow-up tasks</p>
+                        <small>Tasks appear here after clinician approval of a grounded draft.</small>
+                      </div>
+                    ) : (
+                      <div className="queue-list">
+                        {openOverviewTasks.slice(0, 4).map((t) => {
+                          const owner = patients.find((p) => p.id === t.patient_id);
+                          return (
+                            <div className="queue-item" key={t.task_id}>
+                              <div className="queue-item__meta">
+                                <strong>{t.title}</strong>
+                                <small>
+                                  {owner ? `${formatDisplayName(owner.display_name)} · ` : ''}
+                                  {t.due_date ? `Due ${t.due_date}` : 'No due date'}
+                                </small>
+                              </div>
+                              {owner && (
+                                <button
+                                  type="button"
+                                  className="secondary queue-item__btn"
+                                  onClick={() => {
+                                    selectPatient(owner);
+                                    setSection('tasks');
+                                  }}
+                                >
+                                  Open →
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </aside>
+              </div>
             </>
           )}
 
@@ -1951,6 +2368,41 @@ export function App() {
 
           {role === 'patient' && section === 'overview' && (
             <>
+              <div className="stats">
+                <div className="stat">
+                  <div className="stat-top">
+                    <small>RECORDED CHECK-INS</small>
+                    <span className="icon-box">
+                      <NavIcon name="checkin" />
+                    </span>
+                  </div>
+                  <strong>{loading ? '…' : observations.length}</strong>
+                  <p>Loaded measurement entries</p>
+                </div>
+                <div className="stat">
+                  <div className="stat-top">
+                    <small>UPLOADED LAB REPORTS</small>
+                    <span className="icon-box teal">
+                      <NavIcon name="documents" />
+                    </span>
+                  </div>
+                  <strong>{patientDocsCount === null ? '—' : patientDocsCount}</strong>
+                  <p>Submitted for clinician review</p>
+                </div>
+                <div className="stat">
+                  <div className="stat-top">
+                    <small>OPEN FOLLOW-UP TASKS</small>
+                    <span className="icon-box amber">
+                      <NavIcon name="tasks" />
+                    </span>
+                  </div>
+                  <strong>
+                    {overviewTasksStatus === 'ready' ? openOverviewTasks.length : '—'}
+                  </strong>
+                  <p>Clinician-approved action items</p>
+                </div>
+              </div>
+
               <div className="patient-overview-strip card">
                 <div>
                   <div className="eyebrow">PATIENT PORTAL OVERVIEW</div>
@@ -1969,7 +2421,7 @@ export function App() {
                     className="secondary"
                     onClick={() => setSection('tasks')}
                   >
-                    Follow-up tasks &amp; summaries
+                    View tasks &amp; summaries
                   </button>
                 </div>
               </div>
@@ -2084,4 +2536,4 @@ export function App() {
       </main>
     </div>
   );
-}
+      }
